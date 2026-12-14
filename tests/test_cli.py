@@ -92,3 +92,27 @@ def test_same_stem_inputs_do_not_overwrite(model_path, export_path, tmp_path):
     assert run("predict", one, two, "--out-dir", tmp_path / "o", "--model", model_path) == 0
     assert (tmp_path / "o" / "new.predictions.csv").exists()
     assert (tmp_path / "o" / "new-2.predictions.csv").exists()
+
+
+def test_names_differing_only_by_case_do_not_overwrite(model_path, export_path, tmp_path):
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    one = tmp_path / "a" / "New.csv"; two = tmp_path / "b" / "new.csv"
+    shutil.copy(export_path, one); shutil.copy(export_path, two)
+    assert run("predict", one, two, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    assert (tmp_path / "o" / "New.predictions.csv").exists()
+    assert (tmp_path / "o" / "new-2.predictions.csv").exists()
+
+
+def test_a_missing_file_does_not_stop_the_others(model_path, export_path, tmp_path, capsys):
+    code = run("predict", tmp_path / "nope.csv", export_path, "--out-dir", tmp_path / "o",
+               "--model", model_path)
+    assert code == 1 and "nope.csv" in capsys.readouterr().err
+    assert (tmp_path / "o" / f"{export_path.stem}.predictions.csv").exists()
+
+
+def test_unused_missing_columns_are_one_line(model_path, tmp_path, capsys):
+    p = tmp_path / "a.csv"; p.write_text("ticket_id,description\nSR-1,Lila Schloss klemmt\n")
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    out = capsys.readouterr().out
+    assert out.count("not needed") == 1 and "created_at' not found" not in out
+    assert "warning: column 'product_line' not found" in out

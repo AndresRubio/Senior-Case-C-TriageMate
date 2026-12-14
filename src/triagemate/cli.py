@@ -10,6 +10,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +42,8 @@ DETAIL_COLUMNS = ("ticket_id", "category", "confidence", "needs_review",
 METADATA_FILE = "metadata.json"
 _SEPARATOR = ";"
 _NO_CATEGORY_COLUMN = "column 'category' not found"
+_MISSING_COLUMN = re.compile(r"column '([^']+)' not found")
+_USED_COLUMNS = frozenset({"ticket_id", "description", "product_line", "error_code", "country"})
 
 
 # train
@@ -104,10 +107,10 @@ def _output_stems(files: list[Path]) -> list[str]:
     stems = []
     for path in files:
         stem, n = path.stem, 1
-        while stem in used:
+        while stem.casefold() in used:  # file names differing only by case can collide on disk
             n += 1
             stem = f"{path.stem}-{n}"
-        used.add(stem)
+        used.add(stem.casefold())
         stems.append(stem)
     return stems
 
@@ -127,12 +130,30 @@ def _percent(share: float | None) -> str:
     return "not available" if share is None else f"{100 * share:.1f}%"
 
 
+def _warning_lines(warnings: list[str]) -> list[str]:
+    """Print warnings in full, except missing columns the prediction does not use.
+
+    Those are gathered into one line, so a file with only the arrival columns
+    does not bury a real warning under a line per absent column.
+    """
+    unused, lines = [], []
+    for warning in warnings:
+        match = _MISSING_COLUMN.fullmatch(warning)
+        if match and match.group(1) not in _USED_COLUMNS:
+            unused.append(match.group(1))
+        else:
+            lines.append(f"  warning: {warning}")
+    if unused:
+        lines.append(f"  columns not in the file and not needed: {', '.join(unused)}")
+    return lines
+
+
 def _summary(name: str, rows: list[dict[str, str]], warnings: list[str],
              suggestions: list[Suggestion]) -> list[str]:
     flagged = sum(s.needs_review for s in suggestions)
     lines = [f"{name}: {len(rows)} rows read, {len(suggestions)} rows written, "
              f"{flagged} flagged for review"]
-    lines += [f"  warning: {warning}" for warning in warnings]
+    lines += _warning_lines(warnings)
     if _NO_CATEGORY_COLUMN not in warnings:
         scored = [(to_current(row.get("category", "")), s.category)
                   for row, s in zip(rows, suggestions, strict=True)]
@@ -170,15 +191,18 @@ def _predict(args: argparse.Namespace) -> int:
     if model is None:
         return 2
     files = [Path(f) for f in args.files]
-    missing = [str(f) for f in files if not f.is_file()]
-    if missing:
-        print(f"input file not found: {', '.join(missing)}", file=sys.stderr)
+    missing = [f for f in files if not f.is_file()]
+    for path in missing:
+        kind = "is a folder, not a file" if path.is_dir() else "not found"
+        print(f"input file skipped, {kind}: {path}", file=sys.stderr)
+    files = [f for f in files if f.is_file()]
+    if not files:
         return 2
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for path, stem in zip(files, _output_stems(files), strict=True):
         _predict_file(model, path, out_dir, stem, args.profile, args.max_parts)
-    return 0
+    return 1 if missing else 0
 
 
 # evaluate
