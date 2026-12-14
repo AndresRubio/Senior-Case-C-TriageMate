@@ -252,15 +252,16 @@ Interfaces:
 - [ ] Step 1: Write the failing tests
 
 ```python
-T = Ticket("SR-1", "Lila Tür pfeift", "Glide S", "", "DE", "Lila encoder wobbles")
+T = Ticket("SR-1", "Lila Tür pfeift beim Schließen", "Glide S", "", "DE",
+           "Purple door hinge hums at low pitch")
 
 def test_arrival_text_excludes_technician_notes():
     text = ticket_text(T, "arrival")
-    assert "Encoder" not in text
+    assert "hinge" not in text
     assert "PL_Glide_S" in text and "EC_NONE" in text and "CO_DE" in text
 
 def test_onsite_text_includes_technician_notes():
-    assert "Lila encoder wobbles" in ticket_text(T, "onsite")
+    assert "Purple door hinge hums at low pitch" in ticket_text(T, "onsite")
 
 def test_learns_fixture_categories(export_path):
     rows, _ = read_rows(export_path)
