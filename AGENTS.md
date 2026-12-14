@@ -9,6 +9,7 @@ Suggests a fault category and spare parts for a service ticket, using only what 
 - `src/triagemate/adapters/`: file readers, the model file, `cli.py`, the web app in `web/`.
 - `tests/test_pack.py`: checks against the real case pack in `../materials/`.
 - `docs/evaluation.md`: the measured results. `docs/spec.md`: why the tool is built this way.
+- `CODING_STANDARDS.md`: the three review rules that no check enforces.
 
 ## Rules the code cannot tell you
 
