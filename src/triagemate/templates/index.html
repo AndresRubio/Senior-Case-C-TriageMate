@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TriageMate</title>
+<style>
+body { font-family: sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+label { display: block; margin-top: 0.75rem; }
+input, textarea { width: 100%; box-sizing: border-box; }
+table { border-collapse: collapse; margin-top: 0.5rem; }
+th, td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; }
+.review { color: #a00; font-weight: bold; }
+.user { color: #555; }
+</style>
+</head>
+<body>
+<h1>TriageMate</h1>
+<p class="user">Signed in as {{ user }}{% if groups %} ({{ groups | join(", ") }}){% endif %}</p>
+
+<form method="post" action="/triage">
+  <label>Ticket ID <input name="ticket_id" value="{{ fields.ticket_id }}"></label>
+  <label>Product line <input name="product_line" value="{{ fields.product_line }}"></label>
+  <label>Error code <input name="error_code" value="{{ fields.error_code }}"></label>
+  <label>Country <input name="country" value="{{ fields.country }}"></label>
+  <label>Description <textarea name="description" rows="5">{{ fields.description }}</textarea></label>
+  <p><button type="submit">Suggest</button></p>
+</form>
+
+{% if result %}
+<h2>Suggestion</h2>
+<p>Category: <strong>{{ result.category }}</strong></p>
+<p>Confidence: {{ "%.0f" | format(result.confidence * 100) }}%</p>
+{% if result.needs_review %}
+<p class="review">Needs a person to check{% if result.warnings %}: {{ result.warnings | join(", ") }}{% endif %}</p>
+{% elif result.warnings %}
+<p>Warnings: {{ result.warnings | join(", ") }}</p>
+{% endif %}
+{% if result.parts %}
+<table>
+  <tr><th>Part</th><th>Description</th><th>Share of past jobs</th></tr>
+  {% for part in result.parts %}
+  <tr><td>{{ part.part_no }}</td><td>{{ part.description }}</td><td>{{ "%.0f" | format(part.share * 100) }}%</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No parts suggested.</p>
+{% endif %}
+<p>{{ parts_note }}</p>
+{% endif %}
+</body>
+</html>
