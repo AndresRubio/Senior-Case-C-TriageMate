@@ -4,6 +4,8 @@ TriageMate reads a service ticket as it arrives and suggests a fault category an
 
 The trained model is committed in `models/`, so a prediction run needs no network and no API key.
 
+The brief leaves several points open. What I assumed for each, and what to change if I guessed wrong, is listed under [Assumptions](#assumptions).
+
 ## Setup
 
 Install [uv](https://docs.astral.sh/uv/), then from this folder:
@@ -36,6 +38,25 @@ The run prints a short summary per file. When the file has a `category` column i
 Input must be CSV or tab-separated text with a header row. Comma, semicolon and tab separators are detected, and so are UTF-8, UTF-16 and Windows encodings. Save `.xlsx` files as CSV first. Columns may come in any order, and missing columns are reported and treated as empty.
 
 Other options: `--max-parts 5` changes the number of parts, and `--profile onsite` also reads the technician notes, for use after the visit.
+
+## Assumptions
+
+Each row is something the brief or the data did not settle. The tool is built on the middle column.
+
+| Open point | What the tool assumes | If that is wrong |
+|---|---|---|
+| Which columns a new file has | The export's columns, found by name in any order. Only `ticket_id`, `description`, `product_line`, `error_code` and `country` are read. | A file without one of those five still runs. The column is reported as missing and treated as empty, which lowers accuracy. |
+| What is known when a ticket is triaged | Technician notes are written at the door, so the default does not read them. Resolution notes, parts used, labor time and status are written later and are never read. | `--profile onsite` also reads technician notes, which lifts accuracy on later tickets from 81.9% to 89.9%. |
+| Which category list the answers use | The current list of 9 codes. Every row gets one of them, also when the tool is unsure. There is no "unknown" answer. | Rows the tool is unsure about are marked in `<name>.details.csv` under `needs_review`. |
+| How a `category` column in a new file is scored | Against the current list, after spelling is normalized. An old label counts when it maps to exactly one current code, and 7 old codes do. Other rows are left out of the printed accuracy, and the line says how many were scored. | The printed accuracy is a convenience. The predictions file is the same either way. |
+| How `suggested_parts` is written and scored | Part numbers joined with `;`, as in the export's `parts_used`, most used first. A suggestion counts as right when it shares a part with `parts_used`. | The separator is fixed in `adapters/cli.py`. |
+| How many parts to suggest | Three. The category `OTHER` gets none. A product line whose first word is not a known product family gets none, with a warning. | `--max-parts N` changes the number. More parts raise the chance of including the right one and lower the share that are right. |
+| Whether `ticket_id` identifies a ticket | It does not. The export holds 45 pairs of different tickets with one id. | Output has one row per input row, in input order, so rows can be matched by position. |
+| How tickets are ordered in time | By the number in the ticket id. Dates come in three formats and some are in 2027, so they are not parsed. | Only the evaluation split depends on this. Predictions do not. |
+| Which tickets the model learns from | The 7,946 tickets labelled with the current list. Tickets with old labels are left out, because adding them did not change accuracy. | New kinds of fault that appear only in old tickets are not learnt. |
+| When a person should check an answer | When confidence is below 0.7, or the text reads like an instruction to an AI system. The 0.7 is my choice: at that level about 71% of tickets pass, with 95% of those right. | The threshold is `REVIEW_THRESHOLD` in `application/triage.py`. It changes the flag and nothing else. |
+| What the run needs on the machine | uv and Python 3.12. `uv sync` downloads the libraries once and needs a network connection. After that, `--offline` runs need none. | The model file was written with scikit-learn 1.10.0, which the lock file pins. With another version, retrain first. |
+| How Foundry classes the tool | A trained classifier counts as an AI application for the AI Register, and its AI Act class is `minimal`, since it suggests a category to an employee and decides nothing. | Both are for the AI Register review to confirm. `foundry/app.yaml` holds placeholders until then. |
 
 ## Retrain
 
