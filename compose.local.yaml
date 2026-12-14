@@ -1,0 +1,7 @@
+services:
+  web:
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=local
+      - TRIAGEMATE_DEV_USER=dev

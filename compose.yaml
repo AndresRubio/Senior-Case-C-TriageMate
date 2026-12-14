@@ -1,0 +1,14 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - APP_ENV
+    expose:
+      - "8000"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M

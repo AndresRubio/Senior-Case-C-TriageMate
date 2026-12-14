@@ -1,0 +1,25 @@
+contractVersion: 1
+name: triagemate
+owners:
+  business: mara.okafor
+  technical: ai-solutions-team
+  support: to-be-named            # open point for the meeting, see docs/decision-memo.md
+governance:
+  aiRegisterId: AIR-0000          # placeholder: no AI Register entry exists yet
+  dataClassification: confidential
+  dpiaReference: PENDING          # placeholder: no DPIA exists yet
+  aiActClassification: minimal
+  autonomyLevel: L0
+  evaluation: docs/evaluation.md
+services:
+  web:
+    role: web
+    healthPath: /health
+    port: 8000
+environments:
+  stg:
+    environment:
+      APP_ENV: staging
+  prd:
+    environment:
+      APP_ENV: production
