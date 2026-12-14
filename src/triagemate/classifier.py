@@ -13,6 +13,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion, Pipeline
 
+from triagemate.taxonomy import CATEGORIES
 from triagemate.tickets import Ticket
 
 PROFILES: tuple[str, ...] = ("arrival", "onsite")
@@ -23,11 +24,23 @@ _CHAR_OPTIONS = {"analyzer": "char_wb", "ngram_range": (2, 5), "sublinear_tf": T
 _WORD_OPTIONS = {"analyzer": "word", "ngram_range": (1, 2), "sublinear_tf": True,
                  "token_pattern": _WORD}
 _PREFERRED_CHAR_MIN_DF = 2
+_LABELS_SHOWN = 5
 
 
 def _check_profile(profile: str) -> None:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r}; expected one of {PROFILES}")
+
+
+def _check_labels(labels: list[str]) -> None:
+    """Raise when a label is not a current code, naming the first few in sorted order."""
+    unknown = sorted(set(labels) - set(CATEGORIES), key=repr)
+    if not unknown:
+        return
+    message = "labels not in the taxonomy: " + ", ".join(map(repr, unknown[:_LABELS_SHOWN]))
+    if len(unknown) > _LABELS_SHOWN:
+        message += f" and {len(unknown) - _LABELS_SHOWN} more"
+    raise ValueError(message)
 
 
 def _field_token(prefix: str, value: str) -> str:
@@ -78,12 +91,15 @@ def train_classifier(tickets: list[Ticket], labels: list[str],
                      profile: str = "arrival") -> Pipeline:
     """Fit a model that predicts ``labels`` from ``tickets`` under ``profile``.
 
-    Raises ``ValueError`` for an unknown profile, for a different number of
-    tickets and labels, and when the labels hold fewer than two categories.
+    Labels must already be current codes from ``CATEGORIES``; map old or
+    variant spellings before training. Raises ``ValueError`` for an unknown
+    profile, for a different number of tickets and labels, for a label that is
+    not a current code, and when the labels hold fewer than two categories.
     """
     _check_profile(profile)
     if len(tickets) != len(labels):
         raise ValueError(f"got {len(tickets)} tickets but {len(labels)} labels")
+    _check_labels(labels)
     found = len(set(labels))
     if found < 2:
         raise ValueError(f"training needs tickets from at least two categories, got {found}")

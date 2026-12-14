@@ -13,7 +13,8 @@ from triagemate.classifier import (
 from triagemate.taxonomy import CATEGORIES
 from triagemate.tickets import Ticket, read_rows, to_ticket
 
-T = Ticket("SR-1", "Tür defekt", "Glide S", "", "DE", "Encoder signal unstable")
+T = Ticket("SR-1", "Lila Tür pfeift beim Schließen", "Glide S", "", "DE",
+           "Purple door hinge hums at low pitch")
 
 
 def _fixture_data(export_path):
@@ -27,11 +28,11 @@ def _word_vocabulary(model):
 
 def test_arrival_text_excludes_technician_notes():
     text = ticket_text(T, "arrival")
-    assert "Encoder" not in text
+    assert "hinge" not in text
     assert "PL_Glide_S" in text and "EC_NONE" in text and "CO_DE" in text
 
 def test_onsite_text_includes_technician_notes():
-    assert "Encoder signal unstable" in ticket_text(T, "onsite")
+    assert "Purple door hinge hums at low pitch" in ticket_text(T, "onsite")
 
 def test_learns_fixture_categories(export_path):
     rows, _ = read_rows(export_path)
@@ -53,8 +54,9 @@ def test_unknown_profile_raises():
 
 def test_text_format_and_empty_fields():
     assert PROFILES == ("arrival", "onsite")
-    assert ticket_text(T) == "Tür defekt PL_Glide_S EC_NONE CO_DE"
-    assert ticket_text(T, "onsite") == "Tür defekt PL_Glide_S EC_NONE CO_DE TN: Encoder signal unstable"
+    assert ticket_text(T) == "Lila Tür pfeift beim Schließen PL_Glide_S EC_NONE CO_DE"
+    assert ticket_text(T, "onsite") == ("Lila Tür pfeift beim Schließen PL_Glide_S EC_NONE CO_DE"
+                                        " TN: Purple door hinge hums at low pitch")
     blank = Ticket("", "", "", "", "", "")
     assert ticket_text(blank) == " PL_NONE EC_NONE CO_NONE"
     spaced = Ticket("SR-2", "x", " Swing  Pro ", "E 301", " UK ", "")
@@ -135,3 +137,38 @@ def test_arrival_model_ignores_technician_notes(export_path):
     assert np.array_equal(plain[-1].coef_, noisy[-1].coef_)
     assert np.array_equal(plain[-1].intercept_, noisy[-1].intercept_)
     assert predict(plain, tickets[90:]) == predict(noisy, rewritten[90:])
+
+def test_labels_outside_the_taxonomy_raise(export_path):
+    tickets, labels = _fixture_data(export_path)
+    assert set(labels) <= set(CATEGORIES)
+    a, b = tickets[:2]
+    with pytest.raises(ValueError, match=r"not in the taxonomy: 'BOGUS', 'locking'$"):
+        train_classifier([a, b], ["BOGUS", "locking"])
+
+def test_non_canonical_spelling_is_rejected(export_path):
+    tickets, labels = _fixture_data(export_path)
+    lowered = [label.lower() for label in labels]
+    with pytest.raises(ValueError, match="'locking', 'other', 'sensor_safety'"):
+        train_classifier(tickets, lowered)
+
+def test_unknown_label_message_is_short(export_path):
+    tickets, _ = _fixture_data(export_path)
+    many = [f"X{i:04d}" for i in range(len(tickets))]
+    with pytest.raises(ValueError) as caught:
+        train_classifier(tickets, many)
+    message = str(caught.value)
+    assert "'X0000'" in message and "'X0119'" not in message
+    assert message.endswith("and 115 more")
+
+def test_pipeline_uses_the_specified_settings(export_path):
+    tickets, labels = _fixture_data(export_path)
+    params = train_classifier(tickets, labels).get_params()
+    assert [name for name, _ in params["features"].transformer_list] == ["chars", "words"]
+    chars, words, classifier = (params["features__chars"], params["features__words"],
+                                params["classifier"])
+    assert chars.analyzer == "char_wb" and chars.ngram_range == (2, 5)
+    assert chars.sublinear_tf is True and chars.min_df == 2
+    assert words.analyzer == "word" and words.ngram_range == (1, 2)
+    assert words.sublinear_tf is True and words.token_pattern == r"[^\s,.:;()]+"
+    assert type(classifier).__name__ == "LogisticRegression"
+    assert classifier.alpha == 1.0 and classifier.max_iter == 2000
