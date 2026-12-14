@@ -77,6 +77,12 @@ uv run pytest -q
 
 Some tests read the case pack in `../materials/` and fail when it is missing. Set `TRIAGEMATE_SKIP_PACK_TESTS=1` to skip them on purpose.
 
+To have every commit run the linter and the tests first, turn the hook on once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ## What the tool does not do
 
 - It does not order parts or change tickets. Every output is a suggestion.

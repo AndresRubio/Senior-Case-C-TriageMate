@@ -1,0 +1,6 @@
+#!/bin/sh
+# Refuses a commit unless the linter and the whole test suite pass.
+# Turn it on once per clone: git config core.hooksPath .githooks
+set -e
+uv run --offline ruff check .
+uv run --offline pytest -W error -q

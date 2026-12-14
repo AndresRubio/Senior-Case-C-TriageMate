@@ -25,4 +25,18 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "pyyaml>=6.0.4",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+ignore = [
+    # Report lines are built as lists of long strings split over two lines.
+    "ISC004",
+    # The command line catches every error at its edge to print one clean line.
+    "BLE001",
+    # A model file holding the wrong object is a bad value from the caller's view.
+    "TRY004",
 ]

@@ -22,7 +22,13 @@ from pathlib import Path
 
 from triagemate.classifier import PROFILES, predict, train_classifier
 from triagemate.parts import Part, PartsRanker, load_catalog, resolve_active
-from triagemate.pipeline import REVIEW_THRESHOLD, Suggestion, TriageModel, suggest_parts, triage
+from triagemate.pipeline import (
+    REVIEW_THRESHOLD,
+    Suggestion,
+    TriageModel,
+    suggest_parts,
+    triage,
+)
 from triagemate.taxonomy import CATEGORIES, normalize_label
 from triagemate.tickets import (
     Ticket,
@@ -279,7 +285,7 @@ def _slices(test: list[dict[str, str]], tickets: list[Ticket], hits: list[bool],
     planted["flagged"] = sum(1 for ticket, suggestion in zip(tickets, arrival)
                              if ticket.planted_instruction and suggestion.needs_review)
     return {
-        "by_country": {country: block(lambda i: tickets[i].country == country)
+        "by_country": {country: block(lambda i, country=country: tickets[i].country == country)
                        for country in sorted({ticket.country for ticket in tickets})},
         "open": block(lambda i: _is_status(test[i], "OPEN")),
         "vague": block(lambda i: vague[i]),

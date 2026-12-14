@@ -45,7 +45,7 @@ def test_learns_fixture_categories(export_path):
 def test_empty_ticket_still_gets_a_category(export_path):
     rows, _ = read_rows(export_path)
     model = train_classifier([to_ticket(r) for r in rows], [r["category"] for r in rows])
-    cat, conf = predict(model, [Ticket("", "", "", "", "", "")])[0]
+    cat, _ = predict(model, [Ticket("", "", "", "", "", "")])[0]
     assert cat in CATEGORIES
 
 def test_unknown_profile_raises():

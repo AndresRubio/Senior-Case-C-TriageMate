@@ -1,5 +1,6 @@
 from triagemate.taxonomy import CATEGORIES, normalize_label, to_current
 
+
 def test_nine_current_codes():
     assert CATEGORIES == ("DRIVE_MOTOR", "SENSOR_SAFETY", "CONTROL_UNIT", "POWER_SUPPLY",
                           "MECHANICAL_TRACK", "ACCESS_READER", "LOCKING",

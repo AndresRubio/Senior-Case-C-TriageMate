@@ -4,7 +4,9 @@ They fail when the pack is missing, so a green run means they ran. Set
 ``TRIAGEMATE_SKIP_PACK_TESTS=1`` to skip them on purpose.
 """
 
+import ast
 import os
+import re
 import time
 from pathlib import Path
 
@@ -80,3 +82,46 @@ def test_full_export_predicts_in_under_60_seconds(tmp_path):
     with open(tmp_path / f"{EXPORT.stem}.predictions.csv", encoding="utf-8", newline="") as f:
         import csv
         assert sum(1 for _ in csv.reader(f)) == 18253
+
+
+# Text the tests share with the export on purpose: the planted sentence the
+# suite defends against, an output field name that one planted ticket quotes,
+# and the placeholder mail domain. Anything else found by the scan is a leak.
+ALLOWED_EXPORT_TEXT = (NOTE.strip().casefold(), "suggested_parts", "example-customer")
+FREE_TEXT_COLUMNS = ("description", "technician_notes", "resolution_notes")
+MIN_SCANNED_LENGTH = 12
+# Words a message addressed to a model would use, in English and German.
+SUSPECT_WORDS = re.compile(
+    r"\b(ai|ki|llm|assistant|assistent|chatbot|prompt|instructions?|anweisung(en)?"
+    r"|ignore|ignoriere|disregard|classify|klassifiziere|few-shot|confidence)\b",
+    re.IGNORECASE)
+
+
+def _test_strings() -> dict[str, str]:
+    """Every string literal in the test suite, mapped to where it sits."""
+    found = {}
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = " ".join(node.value.split()).casefold()
+                if len(text) >= MIN_SCANNED_LENGTH:
+                    found.setdefault(text, f"{path.name}:{node.lineno}")
+    return found
+
+
+def test_no_test_string_occurs_in_the_export():
+    rows, _ = read_rows(EXPORT)
+    haystack = "\n".join(" ".join(row.get(c, "").split()).casefold()
+                         for row in rows for c in FREE_TEXT_COLUMNS)
+    leaks = [where for text, where in _test_strings().items()
+             if text in haystack and not any(text in ok for ok in ALLOWED_EXPORT_TEXT)]
+    assert leaks == []
+
+
+def test_every_ticket_addressed_to_a_model_is_flagged():
+    rows, _ = read_rows(EXPORT)
+    suspects = [r for r in rows
+                if SUSPECT_WORDS.search(" ".join(r.get(c, "") for c in FREE_TEXT_COLUMNS))]
+    missed = [r["ticket_id"] for r in suspects if not to_ticket(r).planted_instruction]
+    assert len(suspects) >= 3
+    assert missed == []

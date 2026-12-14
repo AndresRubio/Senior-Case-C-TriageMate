@@ -6,8 +6,6 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-
 from conftest import (
     CATALOG_COLUMNS,
     DESCRIPTIONS,
@@ -17,6 +15,8 @@ from conftest import (
     _export_rows,
     _write_csv,
 )
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+
 from triagemate import evaluate
 from triagemate.evaluate import (
     BOOTSTRAP_LEVEL,
@@ -143,7 +143,7 @@ def test_labelled_rows_keep_near_duplicates():
 def test_planted_text_in_technician_notes_is_dropped_too():
     rows = [{"ticket_id": "SR-1", "description": "Lila hinge squeaks", "technician_notes": PLANTED},
             {"ticket_id": "SR-2", "description": "Lila hinge squeaks"},
-            {"ticket_id": "SR-3", "description": "Lila hinge squeaks​" + PLANTED}]
+            {"ticket_id": "SR-3", "description": "Lila hinge squeaks\u200b" + PLANTED}]
     before = [dict(r) for r in rows]
     assert _ids(without_planted_instructions(rows)) == ["SR-2"]
     assert rows == before
