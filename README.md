@@ -4,6 +4,17 @@ TriageMate reads a service ticket as it arrives and suggests a fault category an
 
 The trained model is committed in `models/`, so a prediction run needs no network and no API key.
 
+## Start here
+
+| To read | File |
+|---|---|
+| The recommendation for the meeting | [docs/decision-memo.md](docs/decision-memo.md) |
+| The measured results | [docs/evaluation.md](docs/evaluation.md) |
+| How AI tools were used, and the time spent | [docs/ai-usage.md](docs/ai-usage.md) |
+| Why the tool is built this way | [docs/spec.md](docs/spec.md) |
+
+To run it, follow Setup and then Predict below. The case pack is not part of this repository. The retrain and evaluate commands and some tests expect it in a `materials/` folder beside this one.
+
 The brief leaves several points open. What I assumed for each, and what to change if I guessed wrong, is listed under [Assumptions](#assumptions).
 
 ## Setup
