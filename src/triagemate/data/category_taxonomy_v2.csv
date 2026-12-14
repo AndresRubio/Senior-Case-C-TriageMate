@@ -1,0 +1,10 @@
+code,name,description,v1_code
+DRIVE_MOTOR,Drive Motor,"Drive motor, gearbox, encoder",MOTOR
+SENSOR_SAFETY,Sensor Safety,"Motion, presence and safety sensors",SENSOR
+CONTROL_UNIT,Control Unit,"Controller, display, firmware, program switch",ELECTRONICS
+POWER_SUPPLY,Power Supply,"Mains supply, PSU, backup battery, fuses",ELECTRONICS
+MECHANICAL_TRACK,Mechanical Track,"Track, rollers, belt, floor guide, door leaf",MECHANICAL
+ACCESS_READER,Access Reader,"Card readers, keypads, credentials",ACCESS
+LOCKING,Locking,"Strikes, motor locks, maglocks",LOCK
+INSTALLATION_ADJUST,Installation Adjust,"Settings and adjustments, no fault",SETUP
+OTHER,Other,"Non-technical, cosmetic, admin, no fault found",MISC
