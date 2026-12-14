@@ -12,6 +12,7 @@ The trained model is committed in `models/`, so a prediction run needs no networ
 | The measured results | [docs/evaluation.md](docs/evaluation.md) |
 | How AI tools were used, and the time spent | [docs/ai-usage.md](docs/ai-usage.md) |
 | Why the tool is built this way | [docs/spec.md](docs/spec.md) |
+| The build plan, and where the build departed from it | [docs/plan.md](docs/plan.md) |
 
 To run it, follow Setup and then Predict below. The case pack is not part of this repository. The retrain and evaluate commands and some tests expect it in a `materials/` folder beside this one.
 

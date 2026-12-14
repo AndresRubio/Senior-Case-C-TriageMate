@@ -202,6 +202,7 @@ triagemate/
     decision-memo.md      the recommendation for Mara
     ai-usage.md           includes the time actually spent
     spec.md               this document
+    plan.md               the build plan and where the build departed from it
   AGENTS.md               pointers and rules for coding agents
   src/triagemate/
     domain/
