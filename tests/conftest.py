@@ -165,3 +165,11 @@ def model(export_path: Path, catalog_path: Path) -> TriageModel:
         ranker=PartsRanker.build(catalog, rows),
         metadata={},
     )
+
+
+@pytest.fixture
+def model_path(model: TriageModel, tmp_path: Path) -> Path:
+    """The ``model`` fixture saved to a file."""
+    path = tmp_path / "model" / "triagemate.joblib"
+    model.save(path)
+    return path
