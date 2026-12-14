@@ -1,0 +1,47 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    env:
+      # The case pack is not in the repository, so the tests that read it are skipped.
+      TRIAGEMATE_SKIP_PACK_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.10"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the container
+        run: docker compose -f compose.yaml -f compose.local.yaml up --build -d
+      - name: Wait for the health check
+        run: |
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 2
+          done
+          docker compose -f compose.yaml -f compose.local.yaml logs
+          exit 1
+      - name: Check the container does not run as root
+        run: |
+          uid=$(docker compose -f compose.yaml -f compose.local.yaml exec -T web id -u)
+          echo "container user id: $uid"
+          test "$uid" != "0"
+      - name: Stop the container
+        if: always()
+        run: docker compose -f compose.yaml -f compose.local.yaml down

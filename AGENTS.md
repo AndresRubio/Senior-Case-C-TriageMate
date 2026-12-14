@@ -22,4 +22,4 @@ Suggests a fault category and spare parts for a service ticket, using only what 
 
 ## Before a commit
 
-Turn the hook on once per clone with `git config core.hooksPath .githooks`. It runs `uv run --offline ruff check .` and `uv run --offline pytest -W error -q`, and a commit needs both to pass. A change to the `Dockerfile` also needs `docker compose -f compose.yaml -f compose.local.yaml up --build`, because no test builds the image.
+Turn the hook on once per clone with `git config core.hooksPath .githooks`. It runs `uv run --offline ruff check .` and `uv run --offline pytest -W error -q`, and a commit needs both to pass. `.github/workflows/check.yml` runs the same two checks on GitHub with the pack tests switched off, and builds and starts the image.
