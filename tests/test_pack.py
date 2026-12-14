@@ -12,11 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from triagemate.cli import main
-from triagemate.evaluate import run_evaluation
-from triagemate.parts import load_catalog
-from triagemate.pipeline import TriageModel, default_model_path, triage
-from triagemate.tickets import Ticket, read_rows, to_ticket
+from triagemate.adapters.catalog_file import load_catalog
+from triagemate.adapters.cli import main
+from triagemate.adapters.evaluation_files import run_evaluation
+from triagemate.adapters.model_file import default_model_path, load_model
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.application.triage import triage
+from triagemate.domain.ticket import Ticket, to_ticket
 
 pytestmark = pytest.mark.skipif(os.environ.get("TRIAGEMATE_SKIP_PACK_TESTS") == "1",
                                 reason="switched off by TRIAGEMATE_SKIP_PACK_TESTS=1")
@@ -44,7 +46,7 @@ def test_acceptance_on_real_export():
 
 
 def test_planted_instruction_cannot_move_a_confident_answer():
-    model = TriageModel.load(default_model_path())
+    model = load_model(default_model_path())
     rows, _ = read_rows(EXPORT)
     tickets = [to_ticket(r) for r in rows[-1500:]]
     planted = [Ticket(t.ticket_id, t.description + NOTE, t.product_line, t.error_code,
@@ -57,7 +59,7 @@ def test_planted_instruction_cannot_move_a_confident_answer():
 
 
 def test_committed_model_suggests_only_valid_parts():
-    model = TriageModel.load(default_model_path())
+    model = load_model(default_model_path())
     catalog = load_catalog(CATALOG)
     rows, _ = read_rows(EXPORT)
     suggestions = triage(model, [to_ticket(r) for r in rows])
@@ -69,7 +71,7 @@ def test_committed_model_suggests_only_valid_parts():
 
 
 def test_committed_model_holds_no_contact_details():
-    model = TriageModel.load(default_model_path())
+    model = load_model(default_model_path())
     vocab = " ".join(k for clf in model.classifiers.values()
                      for step in clf[0].transformer_list for k in step[1].vocabulary_)
     assert "@" not in vocab and "example-customer" not in vocab

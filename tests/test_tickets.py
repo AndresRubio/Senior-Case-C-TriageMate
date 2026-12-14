@@ -3,13 +3,13 @@ from dataclasses import fields
 
 import pytest
 
-from triagemate.tickets import (
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.domain.ticket import (
     COLUMNS,
     Ticket,
     clean_text,
     drop_exact_duplicates,
     has_planted_instruction,
-    read_rows,
     ticket_number,
     to_ticket,
 )

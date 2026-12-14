@@ -3,14 +3,9 @@ import math
 
 import pytest
 
-from triagemate.parts import (
-    PartsRanker,
-    PartSuggestion,
-    family_of,
-    load_catalog,
-    resolve_active,
-)
-from triagemate.tickets import read_rows
+from triagemate.adapters.catalog_file import load_catalog
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.domain.parts import PartsRanker, PartSuggestion, family_of, resolve_active
 
 HEADER = ("part_no", "description", "part_group", "product_family", "status",
           "superseded_by", "unit_price_eur")

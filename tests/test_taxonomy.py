@@ -1,4 +1,4 @@
-from triagemate.taxonomy import CATEGORIES, normalize_label, to_current
+from triagemate.domain.taxonomy import CATEGORIES, normalize_label, to_current
 
 
 def test_nine_current_codes():

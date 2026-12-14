@@ -1,7 +1,7 @@
 """From tickets to suggestions: a category, its confidence and parts to bring.
 
 ``TriageModel`` bundles one fitted classifier per profile with the parts
-ranker, and is saved to and loaded from a single file. ``triage`` predicts the
+ranker. ``triage`` predicts the
 categories of a batch of tickets in one call, then asks the ranker for parts
 ticket by ticket.
 
@@ -9,38 +9,19 @@ A suggestion needs review when the confidence is below ``REVIEW_THRESHOLD`` or
 when the ticket carries text that reads like an instruction to a model.
 """
 
-import os
 from dataclasses import dataclass, field
-from pathlib import Path
 
-import joblib
 from sklearn.pipeline import Pipeline
 
-from triagemate.classifier import predict
-from triagemate.parts import PartsRanker, PartSuggestion, family_of
-from triagemate.tickets import Ticket, has_planted_instruction
+from triagemate.application.classifier import predict
+from triagemate.domain.parts import PartsRanker, PartSuggestion, family_of
+from triagemate.domain.ticket import Ticket, has_planted_instruction
 
 REVIEW_THRESHOLD = 0.7
 DEFAULT_MAX_PARTS = 3
-MODEL_PATH_VARIABLE = "TRIAGEMATE_MODEL"
 
 # The category for tickets that need no parts, whatever the catalog holds.
 _NO_PARTS_CATEGORY = "OTHER"
-_REPOSITORY = Path(__file__).resolve().parents[2]
-
-
-def default_model_path() -> Path:
-    """The model file named by ``TRIAGEMATE_MODEL``, else ``models/triagemate.joblib``.
-
-    The fallback is relative to the repository this package sits in. An empty
-    ``TRIAGEMATE_MODEL`` counts as unset.
-    """
-    override = os.environ.get(MODEL_PATH_VARIABLE, "")
-    return Path(override) if override else _REPOSITORY / "models" / "triagemate.joblib"
-
-
-DEFAULT_MODEL_PATH: Path = default_model_path()
-
 
 @dataclass
 class Suggestion:
@@ -56,31 +37,6 @@ class TriageModel:
     classifiers: dict[str, Pipeline]
     ranker: PartsRanker
     metadata: dict = field(default_factory=dict)
-
-    def save(self, path: Path) -> None:
-        """Write the model to one file, creating its folder when needed."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump(self, path, compress=3)
-
-    @classmethod
-    def load(cls, path: Path) -> "TriageModel":
-        """Read a model written by ``save``.
-
-        Loading unpickles the file, which runs code stored in it. Only load
-        model files this program wrote. Raises ``FileNotFoundError`` when the
-        file is missing and ``ValueError`` when it holds something else.
-        """
-        path = Path(path)
-        try:
-            loaded = joblib.load(path)
-        except FileNotFoundError as error:
-            raise FileNotFoundError(
-                f"no model file at {path}; create one with `uv run triagemate train`"
-            ) from error
-        if not isinstance(loaded, cls):
-            raise ValueError(f"{path} holds a {type(loaded).__name__}, not a TriageModel")
-        return loaded
 
 
 def _classifier(model: TriageModel, profile: str) -> Pipeline:

@@ -17,24 +17,22 @@ from pathlib import Path
 
 import sklearn
 
-from triagemate.classifier import PROFILES, train_classifier
-from triagemate.evaluate import (
-    labelled_rows,
-    render_markdown,
-    run_evaluation,
-    without_planted_instructions,
-)
-from triagemate.parts import PartsRanker, load_catalog
-from triagemate.pipeline import (
+from triagemate.adapters.catalog_file import load_catalog
+from triagemate.adapters.evaluation_files import run_evaluation
+from triagemate.adapters.model_file import default_model_path, load_model, save_model
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.application.classifier import PROFILES
+from triagemate.application.evaluation import render_markdown
+from triagemate.application.training import train_model
+from triagemate.application.triage import (
     DEFAULT_MAX_PARTS,
     REVIEW_THRESHOLD,
     Suggestion,
     TriageModel,
-    default_model_path,
     triage,
 )
-from triagemate.taxonomy import to_current
-from triagemate.tickets import read_rows, to_ticket
+from triagemate.domain.taxonomy import to_current
+from triagemate.domain.ticket import to_ticket
 
 PREDICTION_COLUMNS = ("ticket_id", "category", "suggested_parts")
 DETAIL_COLUMNS = ("ticket_id", "category", "confidence", "needs_review",
@@ -51,29 +49,23 @@ _USED_COLUMNS = frozenset({"ticket_id", "description", "product_line", "error_co
 def _train(args: argparse.Namespace) -> int:
     tickets_path, model_path = Path(args.tickets), Path(args.model)
     rows, _ = read_rows(tickets_path)
-    catalog = load_catalog(Path(args.catalog))
-    training = without_planted_instructions(labelled_rows(rows))
-    tickets = [to_ticket(row) for row in training]
-    labels = [row["category"] for row in training]
     try:
-        classifiers = {profile: train_classifier(tickets, labels, profile)
-                       for profile in PROFILES}
+        model = train_model(rows, load_catalog(Path(args.catalog)))
     except ValueError as error:
         print(f"training failed: {error}", file=sys.stderr)
         return 1
+    training_rows = model.metadata["training_rows"]
     metadata = {
         "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "training_rows": len(training),
+        "training_rows": training_rows,
         "data_sha256": hashlib.sha256(tickets_path.read_bytes()).hexdigest(),
         "profiles": list(PROFILES),
         "sklearn_version": sklearn.__version__,
         "review_threshold": REVIEW_THRESHOLD,
     }
-    model = TriageModel(classifiers=classifiers,
-                        ranker=PartsRanker.build(catalog, without_planted_instructions(rows)),
-                        metadata=metadata)
-    model.save(model_path)
-    print(f"model saved to {model_path} ({len(training)} training rows)")
+    model.metadata = metadata
+    save_model(model, model_path)
+    print(f"model saved to {model_path} ({training_rows} training rows)")
 
     try:
         category = run_evaluation(tickets_path, Path(args.catalog))["category"]
@@ -82,7 +74,7 @@ def _train(args: argparse.Namespace) -> int:
         print(f"held-out evaluation failed: {error}", file=sys.stderr)
         category = None
     model.metadata = {**metadata, "category": category}
-    model.save(model_path)
+    save_model(model, model_path)
     (model_path.parent / METADATA_FILE).write_text(
         json.dumps(model.metadata, indent=2) + "\n", encoding="utf-8")
     return 0
@@ -92,7 +84,7 @@ def _train(args: argparse.Namespace) -> int:
 
 def _load_model(path: Path) -> TriageModel | None:
     try:
-        return TriageModel.load(path)
+        return load_model(path)
     except FileNotFoundError:
         print(f"model not found at {path}; run 'triagemate train' first", file=sys.stderr)
     except Exception as error:  # a corrupt or foreign file

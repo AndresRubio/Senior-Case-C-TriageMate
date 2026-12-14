@@ -3,15 +3,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from triagemate.classifier import (
-    PROFILES,
-    _char_min_df,
-    predict,
-    ticket_text,
-    train_classifier,
-)
-from triagemate.taxonomy import CATEGORIES
-from triagemate.tickets import Ticket, read_rows, to_ticket
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.application.classifier import PROFILES, _char_min_df, predict, ticket_text, train_classifier
+from triagemate.domain.taxonomy import CATEGORIES
+from triagemate.domain.ticket import Ticket, to_ticket
 
 T = Ticket("SR-1", "Lila Tür pfeift beim Schließen", "Glide S", "", "DE",
            "Purple door hinge hums at low pitch")

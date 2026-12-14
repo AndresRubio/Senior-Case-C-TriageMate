@@ -56,7 +56,7 @@ The current results are in [docs/evaluation.md](docs/evaluation.md). That file i
 ## Run the web app locally
 
 ```bash
-APP_ENV=local TRIAGEMATE_DEV_USER=dev uv run gunicorn --bind 127.0.0.1:8000 --no-control-socket 'triagemate.web:create_app()'
+APP_ENV=local TRIAGEMATE_DEV_USER=dev uv run gunicorn --bind 127.0.0.1:8000 --no-control-socket 'triagemate.adapters.web:create_app()'
 ```
 
 Open `http://127.0.0.1:8000/`. Outside local mode the app takes the user from the `X-Foundry-User` header and refuses requests without it. The app writes no logs and stores nothing.
@@ -82,6 +82,16 @@ To have every commit run the linter and the tests first, turn the hook on once p
 ```bash
 git config core.hooksPath .githooks
 ```
+
+## How the code is laid out
+
+The package in `src/triagemate/` has three folders. Each one may import from the folders listed above it and never from those below, and `tests/test_layers.py` fails when that rule is broken.
+
+| Folder | What it holds |
+|---|---|
+| `domain/` | What a ticket, a category and a part are: the category list, the ticket fields the model may see, the check for instruction-like text, and the ranking of parts by past use. It reads no file. |
+| `application/` | What the tool does: `classifier.py` trains and predicts, `triage.py` turns tickets into suggestions, `training.py` builds a model from export rows, and `evaluation/` selects rows, computes the measures, runs the evaluation and writes its report. It works on rows already in memory. |
+| `adapters/` | Where the tool meets the outside: ticket files, the catalog file, the model file, the command line in `cli.py` and the web app in `web/`. |
 
 ## What the tool does not do
 

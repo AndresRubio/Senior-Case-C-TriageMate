@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from triagemate.classifier import PROFILES, train_classifier
-from triagemate.parts import PartsRanker, load_catalog
-from triagemate.pipeline import TriageModel
-from triagemate.tickets import read_rows, to_ticket
+from triagemate.adapters.catalog_file import load_catalog
+from triagemate.adapters.model_file import save_model
+from triagemate.adapters.ticket_files import read_rows
+from triagemate.application.classifier import PROFILES, train_classifier
+from triagemate.application.triage import TriageModel
+from triagemate.domain.parts import PartsRanker
+from triagemate.domain.ticket import to_ticket
 
 CATALOG_COLUMNS = ("part_no", "description", "part_group", "product_family",
                    "status", "superseded_by", "unit_price_eur")
@@ -171,5 +174,5 @@ def model(export_path: Path, catalog_path: Path) -> TriageModel:
 def model_path(model: TriageModel, tmp_path: Path) -> Path:
     """The ``model`` fixture saved to a file."""
     path = tmp_path / "model" / "triagemate.joblib"
-    model.save(path)
+    save_model(model, path)
     return path

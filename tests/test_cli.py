@@ -2,8 +2,8 @@ import csv
 import json
 import shutil
 
-from triagemate.cli import main
-from triagemate.taxonomy import CATEGORIES
+from triagemate.adapters.cli import main
+from triagemate.domain.taxonomy import CATEGORIES
 
 
 def run(*args):
@@ -76,7 +76,7 @@ def test_train_then_predict(export_path, catalog_path, tmp_path):
 
 
 def test_train_survives_a_broken_evaluation(export_path, catalog_path, tmp_path, monkeypatch):
-    monkeypatch.setattr("triagemate.cli.run_evaluation", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr("triagemate.adapters.cli.run_evaluation", lambda *a, **k: 1 / 0)
     m = tmp_path / "m.joblib"
     assert run("train", "--tickets", export_path, "--catalog", catalog_path, "--model", m) == 0
     assert m.exists() and json.loads((tmp_path / "metadata.json").read_text())["category"] is None

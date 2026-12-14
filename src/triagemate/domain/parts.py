@@ -1,8 +1,8 @@
-"""The parts catalog and the ranking of parts by past use.
+"""Parts, their successors and the ranking of parts by past use.
 
-``load_catalog`` reads the catalog file into ``Part`` records keyed by part
-number. Part numbers and statuses are stored trimmed and in upper case.
-``resolve_active`` treats its input the same way, so case never matters.
+A catalog is a dict of ``Part`` records keyed by part number. Part numbers
+and statuses are stored trimmed and in upper case. ``resolve_active`` treats
+its input the same way, so case never matters.
 
 A discontinued part points to its successor through ``superseded_by``.
 ``resolve_active`` follows that chain to the first active part, or gives
@@ -13,16 +13,11 @@ discontinued part's use to its active successor. Parts are ranked within one
 cell of the catalog: a part group (a category code) and a product family.
 """
 
-import csv
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
 
 ACTIVE = "ACTIVE"
-REQUIRED_COLUMNS: tuple[str, ...] = (
-    "part_no", "description", "part_group", "product_family", "status", "superseded_by",
-)
 
 
 @dataclass(frozen=True)
@@ -42,50 +37,20 @@ class PartSuggestion:
     share: float
 
 
-def _part_key(part_no: str) -> str:
+def part_key(part_no: str) -> str:
     return part_no.strip().upper()
-
-
-def load_catalog(path: Path) -> dict[str, Part]:
-    """Read the catalog; the first row wins when a part number repeats.
-
-    Raises ``ValueError`` naming any required column the file lacks.
-    """
-    with Path(path).open(encoding="utf-8-sig", newline="") as f:
-        records = csv.reader(f)
-        header = [cell.strip().lower() for cell in next(records, [])]
-        missing = [name for name in REQUIRED_COLUMNS if name not in header]
-        if missing:
-            raise ValueError(f"parts catalog lacks column(s): {', '.join(missing)}")
-        index = {name: header.index(name) for name in REQUIRED_COLUMNS}
-        catalog: dict[str, Part] = {}
-        for record in records:
-            cells = {name: record[i].strip() if i < len(record) else ""
-                     for name, i in index.items()}
-            part_no = _part_key(cells["part_no"])
-            if not part_no or part_no in catalog:
-                continue
-            catalog[part_no] = Part(
-                part_no=part_no,
-                description=cells["description"],
-                part_group=cells["part_group"],
-                product_family=cells["product_family"],
-                status=cells["status"].upper(),
-                superseded_by=_part_key(cells["superseded_by"]),
-            )
-    return catalog
 
 
 def resolve_active(part_no: str, catalog: dict[str, Part]) -> str | None:
     """Follow ``superseded_by`` to an active part; ``None`` on a gap or a loop."""
-    key = _part_key(part_no)
+    key = part_key(part_no)
     seen: set[str] = set()
     while key and key not in seen and key in catalog:
         part = catalog[key]
         if part.status == ACTIVE:
             return key
         seen.add(key)
-        key = _part_key(part.superseded_by)
+        key = part_key(part.superseded_by)
     return None
 
 

@@ -13,8 +13,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion, Pipeline
 
-from triagemate.taxonomy import CATEGORIES
-from triagemate.tickets import Ticket
+from triagemate.domain.taxonomy import CATEGORIES
+from triagemate.domain.ticket import Ticket
 
 PROFILES: tuple[str, ...] = ("arrival", "onsite")
 

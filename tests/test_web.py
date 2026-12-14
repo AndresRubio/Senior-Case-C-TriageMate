@@ -1,7 +1,7 @@
 import pytest
 
-from triagemate.taxonomy import CATEGORIES
-from triagemate.web import create_app
+from triagemate.adapters.web import create_app
+from triagemate.domain.taxonomy import CATEGORIES
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def test_request_logs_nothing_and_writes_nothing(client, caplog, tmp_path, monke
 
 def test_internal_error_is_not_logged(model, caplog, monkeypatch):
     app = create_app(model)
-    monkeypatch.setattr("triagemate.web.triage", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr("triagemate.adapters.web.app.triage", lambda *a, **k: 1 / 0)
     with caplog.at_level("DEBUG"):
         r = app.test_client().post("/api/triage", headers=H, json={"description": "x"})
     assert r.status_code == 500 and caplog.records == []

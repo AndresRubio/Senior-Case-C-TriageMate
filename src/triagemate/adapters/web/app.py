@@ -11,8 +11,9 @@ import os
 from flask import Flask, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from triagemate.pipeline import Suggestion, TriageModel, default_model_path, triage
-from triagemate.tickets import Ticket, clean_text, has_planted_instruction
+from triagemate.adapters.model_file import default_model_path, load_model
+from triagemate.application.triage import Suggestion, TriageModel, triage
+from triagemate.domain.ticket import Ticket, clean_text, has_planted_instruction
 
 FIELDS = ("ticket_id", "product_line", "error_code", "country", "description")
 MAX_FIELD_LENGTH = 20_000
@@ -77,7 +78,7 @@ def _current_groups() -> list[str]:
 def create_app(model: TriageModel | None = None) -> Flask:
     """The Flask app; with no model it loads the default model file once."""
     if model is None:
-        model = TriageModel.load(default_model_path())
+        model = load_model(default_model_path())
 
     app = Flask(__name__)
     app.logger.disabled = True
