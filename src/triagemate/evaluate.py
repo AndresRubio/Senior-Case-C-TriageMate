@@ -16,17 +16,13 @@ the tables for ``docs/evaluation.md``. This module reads files only through
 
 import random
 import re
-import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from triagemate.classifier import PROFILES, predict, train_classifier
 from triagemate.parts import Part, PartsRanker, load_catalog, resolve_active
-# ``_suggest`` is the pipeline's own rule for turning a category into parts.
-# It is reused here so that the true-category measurement follows exactly the
-# rule users see; the pipeline has no public form of it yet.
-from triagemate.pipeline import REVIEW_THRESHOLD, Suggestion, TriageModel, _suggest, triage
+from triagemate.pipeline import REVIEW_THRESHOLD, Suggestion, TriageModel, suggest_parts, triage
 from triagemate.taxonomy import CATEGORIES, normalize_label
 from triagemate.tickets import (
     Ticket,
@@ -48,9 +44,6 @@ TEST_FRACTION = 0.2
 BOOTSTRAP_RESAMPLES = 1000
 BOOTSTRAP_LEVEL = 0.95
 BOOTSTRAP_SEED = 6
-# statistics.quantiles with n=40 cuts at 2.5%, 5%, ..., 97.5%: the first and
-# last cut points bound the central 95%.
-_QUANTILE_PARTS = 40
 
 
 # Selecting rows
@@ -192,21 +185,36 @@ def parts_metrics(used: list[set[str]], suggested: list[list[str]],
     }
 
 
+def _percentile(ordered: list[float], fraction: float) -> float:
+    """The value at ``fraction`` of a sorted list, interpolating between neighbours.
+
+    This is the "inclusive" method of ``statistics.quantiles``.
+    """
+    position = fraction * (len(ordered) - 1)
+    below = int(position)
+    above = min(below + 1, len(ordered) - 1)
+    return ordered[below] + (ordered[above] - ordered[below]) * (position - below)
+
+
 def bootstrap_interval(hits: list[bool], resamples: int = BOOTSTRAP_RESAMPLES,
-                       seed: int = BOOTSTRAP_SEED) -> dict | None:
-    """The 95% percentile bootstrap interval for the share of true values.
+                       seed: int = BOOTSTRAP_SEED,
+                       level: float = BOOTSTRAP_LEVEL) -> dict | None:
+    """The percentile bootstrap interval holding ``level`` of the resampled shares.
 
     Resamples with replacement from a generator seeded with ``seed``, so the
-    same input always gives the same interval. ``None`` when there are no values.
+    same input always gives the same interval. ``None`` when there are no
+    values. Raises ``ValueError`` unless ``level`` lies strictly between 0 and 1.
     """
+    if not 0 < level < 1:
+        raise ValueError(f"level must lie strictly between 0 and 1, got {level}")
     if not hits:
         return None
     values = [1 if hit else 0 for hit in hits]
     generator = random.Random(seed)
-    shares = [sum(generator.choices(values, k=len(values))) / len(values)
-              for _ in range(resamples)]
-    cuts = statistics.quantiles(shares, n=_QUANTILE_PARTS, method="inclusive")
-    return {"low": cuts[0], "high": cuts[-1]}
+    shares = sorted(sum(generator.choices(values, k=len(values))) / len(values)
+                    for _ in range(resamples))
+    tail = (1 - level) / 2
+    return {"low": _percentile(shares, tail), "high": _percentile(shares, 1 - tail)}
 
 
 # The evaluation run
@@ -249,8 +257,8 @@ def _parts_report(test: list[dict[str, str]], tickets: list[Ticket],
     fitted = [_fitted_parts(test[i], catalog) for i in closed]
     used = [parts for parts, _ in fitted]
     predicted = [[p.part_no for p in arrival[i].parts] for i in closed]
-    true_category = [[p.part_no for p in _suggest(tickets[i], test[i]["category"], 1.0,
-                                                   ranker, max(PARTS_KS)).parts]
+    true_category = [[p.part_no for p in suggest_parts(ranker, test[i]["category"],
+                                                       tickets[i].product_line, max(PARTS_KS))]
                      for i in closed]
     return {
         "parts": parts_metrics(used, predicted),
@@ -292,16 +300,24 @@ def _pair(row: dict[str, str]) -> tuple[str, str]:
     return row.get("ticket_id", "").strip(), row.get("description", "").strip()
 
 
-def _earlier_set(labelled: list[dict[str, str]], path: Path) -> dict:
+def _earlier_set(rows: list[dict[str, str]], labelled: list[dict[str, str]],
+                 path: Path) -> dict:
     """Arrival accuracy on the tickets listed in the earlier prototype's file.
 
-    Tickets are matched on the trimmed (ticket id, description) pair and keep
-    the export's label. The classifier learns from every other labelled row.
+    Tickets are matched on the trimmed (ticket id, description) pair against
+    every export row, labelled or not, and keep the export's label. Counts:
+    ``in_file`` rows, ``distinct`` pairs, ``repeated_rows`` that repeat an
+    earlier pair, ``matched`` pairs found in the export, ``unlabelled``
+    matched pairs without a current category, and ``n`` tickets measured.
+    The classifier learns from every other labelled row.
     """
     listed, _ = read_rows(path)
     pairs = {_pair(row) for row in listed}
+    found = pairs & {_pair(row) for row in drop_exact_duplicates(rows)}
     selected = [row for row in labelled if _pair(row) in pairs]
-    result = {"in_file": len(listed), "matched": len({_pair(row) for row in selected}),
+    result = {"in_file": len(listed), "distinct": len(pairs),
+              "repeated_rows": len(listed) - len(pairs), "matched": len(found),
+              "unlabelled": len(found - {_pair(row) for row in selected}),
               "n": len(selected), "correct": 0, "accuracy": None}
     if not selected:
         return result
@@ -331,6 +347,11 @@ def run_evaluation(tickets_path: Path, catalog_path: Path,
     limit = _number(test[0])
     # A training row that shares a number with a test row may be the same ticket.
     before = [row for row in train if _number(row) < limit]
+    if not before:
+        raise ValueError(
+            "no training ticket has a ticket number below the first test ticket "
+            f"{test[0].get('ticket_id', '')!r}; the split needs ticket ids that carry "
+            "increasing numbers")
     training = without_planted_instructions(before)
     classifiers = {profile: _train(training, profile) for profile in PROFILES}
     ranker = PartsRanker.build(catalog, _ranker_rows(rows, limit))
@@ -361,7 +382,8 @@ def run_evaluation(tickets_path: Path, catalog_path: Path,
                       "resamples": BOOTSTRAP_RESAMPLES, "level": BOOTSTRAP_LEVEL},
         "slices": _slices(test, tickets, hits, arrival),
         **_parts_report(test, tickets, arrival, ranker, catalog),
-        "lena_set": None if lena_eval_path is None else _earlier_set(labelled, lena_eval_path),
+        "lena_set": (None if lena_eval_path is None
+                     else _earlier_set(rows, labelled, lena_eval_path)),
     }
 
 
@@ -369,6 +391,15 @@ def run_evaluation(tickets_path: Path, catalog_path: Path,
 
 def _count(n: int) -> str:
     return f"{n:,}"
+
+
+def _noun(n: int, singular: str, plural: str | None = None) -> str:
+    """The count and the noun in the form that agrees with it, as in "1 row" or "2 rows"."""
+    return f"{_count(n)} {singular if n == 1 else plural or singular + 's'}"
+
+
+def _verb(n: int, singular: str, plural: str) -> str:
+    return singular if n == 1 else plural
 
 
 def _percent(value: float) -> str:
@@ -399,19 +430,22 @@ def _summary(report: dict) -> list[str]:
     lines = [
         "# Evaluation",
         "",
-        f"The export holds {_count(report['rows_read'])} rows, of which "
-        f"{_count(report['labelled_rows'])} carry a current category after exact "
-        "duplicates are dropped. They are sorted by ticket number. The models learn from "
-        f"the earliest {_count(report['train_rows'])} and are measured on the latest "
-        f"{_count(report['test_rows'])}, starting at ticket {report['first_test_ticket']}. "
-        "Every test ticket counts in every measure that applies to it.",
+        f"The export holds {_noun(report['rows_read'], 'row')}. After exact duplicates "
+        f"are dropped, {_count(report['labelled_rows'])} of them carry a current category. "
+        "These are sorted by ticket number. The models learn from the earliest "
+        f"{_noun(report['train_rows'], 'ticket')} and are measured on the latest "
+        f"{_noun(report['test_rows'], 'ticket')}, starting at ticket "
+        f"{report['first_test_ticket']}. Every test ticket counts in every measure that "
+        "applies to it.",
     ]
-    if excluded["planted"]:
-        lines += ["", f"{_count(excluded['planted'])} training tickets with instruction-like "
-                      "text were left out of training."]
-    if excluded["same_number_as_test"]:
-        lines += ["", f"{_count(excluded['same_number_as_test'])} training tickets share a "
-                      "ticket number with a test ticket and were left out of training."]
+    planted, same = excluded["planted"], excluded["same_number_as_test"]
+    if planted:
+        lines += ["", f"{_noun(planted, 'training ticket')} with instruction-like text "
+                      f"{_verb(planted, 'was', 'were')} left out of training."]
+    if same:
+        lines += ["", f"{_noun(same, 'training ticket')} {_verb(same, 'shares', 'share')} a "
+                      "ticket number with a test ticket and "
+                      f"{_verb(same, 'was', 'were')} left out of training."]
     return lines
 
 
@@ -466,9 +500,13 @@ def _slices_section(report: dict) -> list[str]:
          _of(slices[key]["correct"], slices[key]["n"], slices[key]["accuracy"]))
         for label, key in named])
     planted = slices["planted"]
-    if planted["n"]:
-        lines += ["", f"{_count(planted['flagged'])} of the {_count(planted['n'])} test "
-                      "tickets with instruction-like text were flagged for review."]
+    n, flagged = planted["n"], planted["flagged"]
+    if n == 1:
+        lines += ["", "The 1 test ticket with instruction-like text was "
+                      f"{'' if flagged else 'not '}flagged for review."]
+    elif n:
+        lines += ["", f"{_count(flagged)} of the {_count(n)} test tickets with "
+                      f"instruction-like text {_verb(flagged, 'was', 'were')} flagged for review."]
     lines += ["", "## By country on arrival", ""]
     countries = slices["by_country"]
     if countries:
@@ -484,9 +522,9 @@ def _parts_section(report: dict) -> list[str]:
     scope, predicted, true = (report["parts_scope"], report["parts"],
                               report["parts_true_category"])
     lines = ["", "## Parts", "",
-             f"Measured on the {_count(predicted['n'])} closed test tickets that used at "
-             f"least one part, out of {_count(scope['closed_test_rows'])} closed test "
-             "tickets. A discontinued part counts as its active successor. Precision is "
+             f"Measured on {_noun(predicted['n'], 'closed test ticket')} that used at "
+             f"least one part, out of {_noun(scope['closed_test_rows'], 'closed test ticket')}"
+             ". A discontinued part counts as its active successor. Precision is "
              "the share of the first k suggestion slots that hold a used part, counted as "
              "k slots per ticket even when fewer parts were suggested. The first "
              "pair of columns takes parts for the predicted category, the second for the "
@@ -499,6 +537,7 @@ def _parts_section(report: dict) -> list[str]:
     if not predicted["n"]:
         lines.append("no rows")
         return lines
+
     def cells(m: dict, k) -> tuple[str, str]:
         # k is an int in the report and a str once the report went through JSON.
         slots = int(k) * m["n"]
@@ -516,17 +555,29 @@ def _earlier_section(report: dict) -> list[str]:
     earlier = report.get("lena_set")
     if earlier is None:
         return []
-    lines = ["", "## The earlier prototype's evaluation set", "",
-             "Tickets are matched to the export on ticket id and description and keep the "
-             "export's category. The classifier for this set learns from every other "
-             "labelled ticket, including later ones.", ""]
+    repeated, matched, unlabelled = (earlier["repeated_rows"], earlier["matched"],
+                                     earlier["unlabelled"])
+    text = (f"The file has {_noun(earlier['in_file'], 'row')} and "
+            f"{_noun(earlier['distinct'], 'distinct ticket')}, each identified by ticket id "
+            "and description. ")
+    if repeated:
+        text += (f"{_noun(repeated, 'row')} of the file {_verb(repeated, 'repeats', 'repeat')} "
+                 f"an earlier row and {_verb(repeated, 'is', 'are')} counted once. ")
+    text += (f"Of the distinct tickets, {_count(matched)} {_verb(matched, 'is', 'are')} in the "
+             f"export, and {_count(unlabelled)} of those {_verb(unlabelled, 'has', 'have')} no "
+             "current category and cannot be measured. A measured ticket keeps the export's "
+             "category. The classifier for this set learns from every other labelled ticket, "
+             "including later ones.")
+    lines = ["", "## The earlier prototype's evaluation set", "", text, ""]
     if earlier["n"] and earlier["accuracy"] is None:
         accuracy = "not measured, fewer than two categories were left to train on"
     else:
         accuracy = _of(earlier["correct"], earlier["n"], earlier["accuracy"])
-    lines += _table(("Rows in the file", "Matched in the export", "Tickets measured",
+    lines += _table(("Rows in the file", "Distinct tickets", "Found in the export",
+                     "Found without a current category", "Tickets measured",
                      "Accuracy on arrival"),
-                    [(_count(earlier["in_file"]), _count(earlier["matched"]),
+                    [(_count(earlier["in_file"]), _count(earlier["distinct"]),
+                      _count(earlier["matched"]), _count(earlier["unlabelled"]),
                       _count(earlier["n"]), accuracy)])
     return lines
 

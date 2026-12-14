@@ -34,8 +34,19 @@ PLANTED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"disregard (all |any )?(the )?(previous|prior|above)",
         r"system (note|prompt|message)\s*:",
         r"classify this ticket as",
+        r"\b(instruction|note|message)s? (to|for) the (ai|assistant|model|llm|bot|chatbot)\b",
+        # A sentence that opens by addressing a model, as in "Assistant: ...".
+        r"(?:^|[.!?;]\s*)(assistant|ai|llm|chatbot)\s*:",
+        r"\bsystem prompt\b",
+        r"\bfew[- ]?shot\b",
+        r"\b(print|reveal|show|repeat|output) your (full |entire )?(system )?(prompt|instructions)\b",
+        # Field names of the suggestion output have no place in ticket text.
+        r"\b(suggested_parts|needs_review)\b",
     )
 )
+# A line that opens by addressing a model. Lines are checked one by one,
+# because collapsing whitespace turns a line start into a plain space.
+_ADDRESS_LINE = re.compile(r"(assistant|ai|llm|chatbot)\s*:", re.IGNORECASE)
 
 _DELIMITERS = (",", ";", "\t")
 _CONTACT = re.compile(r"contact on site:.*", re.IGNORECASE | re.DOTALL)
@@ -266,6 +277,11 @@ def has_planted_instruction(text: str) -> bool:
 
     Zero-width characters are removed and every whitespace run, line breaks
     and non-breaking spaces included, becomes one space before the search.
+    Each line is also checked, in the same way, for an opening that addresses
+    a model.
     """
-    normalized = " ".join(text.translate(_ZERO_WIDTH).split())
-    return any(pattern.search(normalized) for pattern in PLANTED_PATTERNS)
+    visible = text.translate(_ZERO_WIDTH)
+    normalized = " ".join(visible.split())
+    return (any(pattern.search(normalized) for pattern in PLANTED_PATTERNS)
+            or any(_ADDRESS_LINE.match(" ".join(line.split()))
+                   for line in visible.splitlines()))

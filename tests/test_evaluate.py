@@ -1,7 +1,10 @@
+import copy
 import json
 import random
+import statistics
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
@@ -16,7 +19,9 @@ from conftest import (
 )
 from triagemate import evaluate
 from triagemate.evaluate import (
+    BOOTSTRAP_LEVEL,
     BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
     VAGUE,
     bootstrap_interval,
     category_metrics,
@@ -301,6 +306,23 @@ def test_bootstrap_interval():
     assert BOOTSTRAP_RESAMPLES == 1000
 
 
+def test_bootstrap_cut_follows_the_level():
+    hits = [i % 3 != 0 for i in range(150)]
+    generator = random.Random(BOOTSTRAP_SEED)
+    shares = [sum(generator.choices([1 if h else 0 for h in hits], k=150)) / 150
+              for _ in range(BOOTSTRAP_RESAMPLES)]
+    for level, parts in ((0.95, 40), (0.9, 20), (0.8, 10)):
+        cuts = statistics.quantiles(shares, n=parts, method="inclusive")
+        interval = bootstrap_interval(hits, level=level)
+        assert interval["low"] == pytest.approx(cuts[0])
+        assert interval["high"] == pytest.approx(cuts[-1])
+    assert bootstrap_interval(hits) == bootstrap_interval(hits, level=BOOTSTRAP_LEVEL)
+    assert BOOTSTRAP_LEVEL == 0.95
+    for level in (0.0, 1.0, 1.5):
+        with pytest.raises(ValueError):
+            bootstrap_interval(hits, level=level)
+
+
 # run_evaluation on the fixture
 
 def test_fixture_report_counts_every_test_ticket(export_path, catalog_path):
@@ -484,6 +506,75 @@ def test_planted_count_reads_the_review_flag(tmp_path, monkeypatch):
     assert report["slices"]["planted"]["flagged"] == 0
 
 
+class _AlwaysLocking:
+    """Stands in for a fitted classifier that answers LOCKING for every ticket."""
+
+    classes_ = np.array(["LOCKING", "OTHER"])
+
+    def predict_proba(self, texts):
+        return np.array([[1.0, 0.0]] * len(texts))
+
+
+def test_parts_follow_the_predicted_category(export_path, catalog_path, monkeypatch):
+    monkeypatch.setattr(evaluate, "train_classifier",
+                        lambda tickets, labels, profile="arrival": _AlwaysLocking())
+    report = run_evaluation(export_path, catalog_path)
+    # Seven closed LOCKING and seven closed SENSOR_SAFETY test tickets used parts.
+    # Predicted LOCKING for all, only the LOCKING ones can find their parts.
+    assert report["parts"]["n"] == report["parts_true_category"]["n"] == 14
+    assert report["parts"]["tickets_with_hit"][8] == 7
+    assert report["parts_true_category"]["tickets_with_hit"][8] == 14
+    assert report["parts"]["any_correct"][8] == 0.5
+    assert report["parts_true_category"]["any_correct"][8] == 1.0
+
+
+def test_used_part_missing_from_the_catalog_counts_as_a_miss(tmp_path):
+    rows = _export_rows()
+    rows[96]["parts_used"] = "CV-99999"       # closed SENSOR_SAFETY test ticket
+    rows[97]["parts_used"] += ";CV-99998"     # closed LOCKING test ticket, known part too
+    report = run_evaluation(_export(tmp_path, rows), _catalog(tmp_path))
+    assert report["parts_scope"] == {"closed_test_rows": 21, "with_parts": 14,
+                                     "with_unknown_parts": 2}
+    for key in ("parts", "parts_true_category"):
+        assert report[key]["n"] == 14
+        assert report[key]["tickets_with_hit"][8] == 13
+    assert "2 of these tickets used a part that is not in the catalog" in render_markdown(report)
+
+
+def test_ids_without_numbers_name_the_cause(tmp_path):
+    rows = _small_rows(["OTHER", "LOCKING"] * 5)
+    for i, row in enumerate(rows):
+        row["ticket_id"] = f"SR-{'abcdefghij'[i]}"
+    with pytest.raises(ValueError, match="ticket number"):
+        run_evaluation(_export(tmp_path, rows), _catalog(tmp_path))
+
+
+def test_markdown_counts_are_singular_and_plural(export_path, catalog_path):
+    report = run_evaluation(export_path, catalog_path)
+
+    def render(planted, same, n, flagged):
+        changed = copy.deepcopy(report)
+        changed["excluded_from_training"] = {"planted": planted, "same_number_as_test": same}
+        changed["slices"]["planted"].update(n=n, flagged=flagged, correct=n,
+                                            accuracy=1.0 if n else None)
+        return render_markdown(changed)
+
+    one = render(1, 1, 1, 1)
+    assert "1 training ticket with instruction-like text was left out of training." in one
+    assert ("1 training ticket shares a ticket number with a test ticket "
+            "and was left out of training.") in one
+    assert "The 1 test ticket with instruction-like text was flagged for review." in one
+    assert "The 1 test ticket with instruction-like text was not flagged for review." in \
+        render(1, 1, 1, 0)
+    two = render(2, 3, 3, 1)
+    assert "2 training tickets with instruction-like text were left out of training." in two
+    assert ("3 training tickets share a ticket number with a test ticket "
+            "and were left out of training.") in two
+    assert "1 of the 3 test tickets with instruction-like text was flagged for review." in two
+    assert "2 of the 3 test tickets with instruction-like text were flagged for review." in \
+        render(2, 3, 3, 2)
+
+
 def test_no_labelled_rows_is_an_error(tmp_path):
     rows = _small_rows(["OTHER", "LOCKING"])
     for row in rows:
@@ -541,7 +632,8 @@ def test_earlier_prototype_set(export_path, catalog_path, tmp_path, monkeypatch)
     monkeypatch.setattr(evaluate, "train_classifier", spy)
     report = run_evaluation(export_path, catalog_path, _lena_file(tmp_path, listed))
     lena = report["lena_set"]
-    assert (lena["in_file"], lena["matched"], lena["n"]) == (8, 6, 6)
+    assert (lena["in_file"], lena["distinct"], lena["repeated_rows"]) == (8, 8, 0)
+    assert (lena["matched"], lena["unlabelled"], lena["n"]) == (6, 0, 6)
     # The fixture is easy; labels taken from the file would all be wrong.
     assert lena["accuracy"] >= 0.8 and lena["correct"] == round(lena["accuracy"] * 6)
     # The third training call is the one for this set: everything else, nothing chosen.
@@ -569,7 +661,8 @@ def test_earlier_prototype_set_with_one_category_left(tmp_path):
     rows = _small_rows(["OTHER"] + ["LOCKING"] * 9)
     lena = _lena_file(tmp_path, [rows[0]])
     report = run_evaluation(_export(tmp_path, rows), _catalog(tmp_path), lena)
-    assert report["lena_set"] == {"in_file": 1, "matched": 1, "n": 1,
+    assert report["lena_set"] == {"in_file": 1, "distinct": 1, "repeated_rows": 0,
+                                  "matched": 1, "unlabelled": 0, "n": 1,
                                   "correct": None, "accuracy": None}
     assert "fewer than two categories" in render_markdown(report)
 
@@ -577,9 +670,45 @@ def test_earlier_prototype_set_with_one_category_left(tmp_path):
 def test_earlier_prototype_set_without_matches(export_path, catalog_path, tmp_path):
     lena = _lena_file(tmp_path, [{"ticket_id": "SR-1", "description": "Lila nothing"}])
     report = run_evaluation(export_path, catalog_path, lena)
-    assert report["lena_set"] == {"in_file": 1, "matched": 0, "n": 0,
+    assert report["lena_set"] == {"in_file": 1, "distinct": 1, "repeated_rows": 0,
+                                  "matched": 0, "unlabelled": 0, "n": 0,
                                   "correct": 0, "accuracy": None}
-    assert "no rows" in render_markdown(report)
+    text = render_markdown(report)
+    assert "no rows" in text and "repeat" not in text
+
+
+def test_earlier_prototype_set_counts_repeats_and_unlabelled_matches(tmp_path, monkeypatch):
+    rows = _export_rows()
+    rows[30]["category"] = ""            # in the export, but without a label
+    rows[31]["category"] = "SENSOR"      # old taxonomy, also without a current label
+    rows.append(dict(rows[32]))          # an exact duplicate in the export
+    listed = [rows[0], rows[1], rows[0], rows[0], rows[1],          # two tickets, three repeats
+              dict(rows[0], ticket_id=" " + rows[0]["ticket_id"]),  # one more repeat after trimming
+              rows[30], rows[31], rows[32],
+              {"ticket_id": "SR-999999", "description": "Lila hinge rattles"}]
+    spy = _Spy(evaluate.train_classifier)
+    monkeypatch.setattr(evaluate, "train_classifier", spy)
+    report = run_evaluation(_export(tmp_path, rows), _catalog(tmp_path),
+                            _lena_file(tmp_path, listed))
+    assert report["lena_set"] == {
+        "in_file": 10, "distinct": 6, "repeated_rows": 4, "matched": 5, "unlabelled": 2,
+        "n": 3, "correct": report["lena_set"]["correct"],
+        "accuracy": report["lena_set"]["accuracy"]}
+    assert report["lena_set"]["accuracy"] == report["lena_set"]["correct"] / 3
+    # Training for this set: 118 labelled rows minus the three measured.
+    assert len(spy.calls[2][0]) == 115
+    text = render_markdown(report)
+    section = text.split("\n## The earlier prototype's evaluation set\n")[1].split("\n## ")[0]
+    assert "4 rows of the file repeat an earlier row" in section
+    assert "| 10 | 6 | 5 | 2 | 3 |" in section
+
+
+def test_earlier_prototype_set_one_repeat_is_singular(export_path, catalog_path, tmp_path):
+    rows = _export_rows()
+    report = run_evaluation(export_path, catalog_path,
+                            _lena_file(tmp_path, [rows[0], rows[0], rows[1]]))
+    assert report["lena_set"]["repeated_rows"] == 1
+    assert "1 row of the file repeats an earlier row" in render_markdown(report)
 
 
 # render_markdown

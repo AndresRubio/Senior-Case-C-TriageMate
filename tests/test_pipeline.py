@@ -14,6 +14,7 @@ from triagemate.pipeline import (
     REVIEW_THRESHOLD,
     TriageModel,
     default_model_path,
+    suggest_parts,
     triage,
 )
 from triagemate.taxonomy import CATEGORIES
@@ -159,6 +160,25 @@ def test_other_gets_no_parts_even_when_the_catalog_has_some(model, tmp_path):
     triage_model = TriageModel(classifiers={"arrival": stub}, ranker=ranker, metadata={})
     s = triage(triage_model, [Ticket("SR-1", PLAIN, "Glide S", "", "DE", "")])[0]
     assert (s.category, s.parts, s.warnings) == ("OTHER", [], [])
+
+
+def test_suggest_parts_holds_the_other_rule(tmp_path):
+    path = tmp_path / "catalog.csv"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(("part_no", "description", "part_group", "product_family",
+                         "status", "superseded_by"))
+        writer.writerow(("CV-90001", "Lila sign", "OTHER", "Glide", "ACTIVE", ""))
+        writer.writerow(("CV-90002", "Lila latch", "LOCKING", "Glide", "ACTIVE", ""))
+        writer.writerow(("CV-90003", "Lila bolt", "LOCKING", "Glide", "ACTIVE", ""))
+    ranker = PartsRanker.build(load_catalog(path), [])
+    assert ranker.suggest("OTHER", "Glide S") != []
+    assert suggest_parts(ranker, "OTHER", "Glide S") == []
+    assert suggest_parts(ranker, "LOCKING", "Glide S") == ranker.suggest("LOCKING", "Glide S")
+    assert suggest_parts(ranker, "LOCKING", "Glide S", max_parts=1) == \
+        ranker.suggest("LOCKING", "Glide S", max_parts=1)
+    assert len(suggest_parts(ranker, "LOCKING", "Glide S", 1)) == 1
+    assert suggest_parts(ranker, "LOCKING", "Orbit 2") == []
 
 
 def test_parts_come_from_the_ranker_up_to_max_parts(model):

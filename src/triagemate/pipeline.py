@@ -98,6 +98,14 @@ def _is_planted(ticket: Ticket) -> bool:
             or has_planted_instruction(ticket.technician_notes))
 
 
+def suggest_parts(ranker: PartsRanker, category: str, product_line: str,
+                  max_parts: int = DEFAULT_MAX_PARTS) -> list[PartSuggestion]:
+    """The parts to bring for a category and product line; none for ``OTHER``."""
+    if category == _NO_PARTS_CATEGORY:
+        return []
+    return ranker.suggest(category, product_line, max_parts)
+
+
 def _suggest(ticket: Ticket, category: str, confidence: float, ranker: PartsRanker,
              max_parts: int) -> Suggestion:
     warnings = []
@@ -108,13 +116,11 @@ def _suggest(ticket: Ticket, category: str, confidence: float, ranker: PartsRank
     planted = _is_planted(ticket)
     if planted:
         warnings.append("instruction-like text")
-    parts = ([] if category == _NO_PARTS_CATEGORY
-             else ranker.suggest(category, ticket.product_line, max_parts))
     return Suggestion(
         category=category,
         confidence=float(confidence),
         needs_review=bool(confidence < REVIEW_THRESHOLD or planted),
-        parts=parts,
+        parts=suggest_parts(ranker, category, ticket.product_line, max_parts),
         warnings=warnings,
     )
 
