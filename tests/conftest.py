@@ -30,7 +30,7 @@ CATEGORIES = ("SENSOR_SAFETY", "LOCKING", "OTHER")
 ERROR_CODES = {"SENSOR_SAFETY": "E301", "LOCKING": "E601", "OTHER": ""}
 
 DESCRIPTIONS = {
-    ("SENSOR_SAFETY", "de"): ("Tür reagiert nicht auf Personen",
+    ("SENSOR_SAFETY", "de"): ("Lila Tür reagiert nicht auf Besucher",
                               "Sicherheitssensor löst ständig aus, Tür bleibt offen",
                               "Radarmelder erkennt Fußgänger nicht"),
     ("SENSOR_SAFETY", "en"): ("Door does not detect people walking up",
@@ -53,7 +53,7 @@ DESCRIPTIONS = {
 TECHNICIAN_NOTES = {
     "SENSOR_SAFETY": "Sensor field misaligned",
     "LOCKING": "Lock bolt worn",
-    "OTHER": "No fault found",
+    "OTHER": "Nothing odd was found",
 }
 
 CONTACT = " Contact on site: Ana Test, +49 170 0000000, ana@example-customer.de"
