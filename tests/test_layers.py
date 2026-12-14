@@ -1,6 +1,7 @@
 """The layering rule: domain imports nothing above it, application never imports adapters."""
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,10 @@ def test_layer_imports_only_from_below(layer):
 
 
 def test_domain_uses_only_the_standard_library():
-    outside = {"sklearn", "joblib", "flask", "numpy"}
-    used = {module.split(".")[0] for path in (PACKAGE / "domain").rglob("*.py")
-            for module in _imports(path)}
-    assert used & outside == set()
+    allowed = sys.stdlib_module_names | {"triagemate"}
+    files = sorted((PACKAGE / "domain").rglob("*.py"))
+    assert files, "no source files found in domain"
+    outside = [f"{path.relative_to(PACKAGE)} imports {module}"
+               for path in files for module in sorted(_imports(path))
+               if module.split(".")[0] not in allowed]
+    assert outside == []
