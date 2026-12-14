@@ -2,7 +2,10 @@ import csv
 import json
 import shutil
 
+import pytest
+
 from triagemate.adapters.cli import main
+from triagemate.adapters.model_file import load_model
 from triagemate.domain.taxonomy import CATEGORIES
 
 
@@ -80,6 +83,23 @@ def test_train_survives_a_broken_evaluation(export_path, catalog_path, tmp_path,
     m = tmp_path / "m.joblib"
     assert run("train", "--tickets", export_path, "--catalog", catalog_path, "--model", m) == 0
     assert m.exists() and json.loads((tmp_path / "metadata.json").read_text())["category"] is None
+
+
+def test_train_saves_the_model_before_the_evaluation_starts(export_path, catalog_path, tmp_path,
+                                                           monkeypatch):
+    m = tmp_path / "m.joblib"
+    seen = []
+
+    def evaluation(*args, **kwargs):
+        seen.append(load_model(m).metadata)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("triagemate.adapters.cli.run_evaluation", evaluation)
+    with pytest.raises(KeyboardInterrupt):
+        run("train", "--tickets", export_path, "--catalog", catalog_path, "--model", m)
+    # The file on disk when the evaluation began is a whole model, and it is still there.
+    assert len(seen) == 1 and seen[0]["training_rows"] > 0 and "category" not in seen[0]
+    assert load_model(m).metadata == seen[0]
 
 
 def test_same_stem_inputs_do_not_overwrite(model_path, export_path, tmp_path):
