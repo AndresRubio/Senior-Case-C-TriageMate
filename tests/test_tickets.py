@@ -45,15 +45,15 @@ def test_columns_match_by_name_in_any_order(tmp_path):
 
 def test_semicolon_cp1252_file(tmp_path):
     p = tmp_path / "t.csv"
-    p.write_bytes("ticket_id;description\nSR-1;Tür defekt\nSR-2;Tür bleibt zu\n".encode("cp1252"))
+    p.write_bytes("ticket_id;description\nSR-1;Lila Tür pfeift\nSR-2;Lila Tür summt\n".encode("cp1252"))
     rows, _ = read_rows(p)
-    assert [r["description"] for r in rows] == ["Tür defekt", "Tür bleibt zu"]
+    assert [r["description"] for r in rows] == ["Lila Tür pfeift", "Lila Tür summt"]
 
 def test_undefined_cp1252_bytes_and_utf16(tmp_path):
     p = tmp_path / "bad.csv"; p.write_bytes(b"ticket_id,description\nSR-1,T\xfcr \x81 defekt\n")
     assert read_rows(p)[0][0]["ticket_id"] == "SR-1"
-    q = tmp_path / "u16.csv"; q.write_text("ticket_id\tdescription\nSR-1\tTür defekt\n", encoding="utf-16")
-    assert read_rows(q)[0][0]["description"] == "Tür defekt"
+    q = tmp_path / "u16.csv"; q.write_text("ticket_id\tdescription\nSR-1\tLila Tür pfeift\n", encoding="utf-16")
+    assert read_rows(q)[0][0]["description"] == "Lila Tür pfeift"
 
 def test_bom_short_rows_and_empty_file(tmp_path):
     p = tmp_path / "t.csv"
@@ -92,12 +92,12 @@ def test_decoding_fallbacks_are_reported(tmp_path):
     assert [r["description"] for r in rows] == ["Tür klemmt", "Glastür \ufffd öffnet nicht"]
     assert any("UTF-8" in w and "1 invalid byte" in w for w in warnings)
     q = tmp_path / "windows.csv"
-    q.write_bytes("ticket_id;description\nSR-1;Tür defekt\n".encode("cp1252"))
+    q.write_bytes("ticket_id;description\nSR-1;Lila Tür pfeift\n".encode("cp1252"))
     rows, warnings = read_rows(q)
-    assert rows[0]["description"] == "Tür defekt"
+    assert rows[0]["description"] == "Lila Tür pfeift"
     assert any("cp1252" in w for w in warnings)
     clean = tmp_path / "clean.csv"
-    clean.write_text("ticket_id,description\nSR-1,Tür defekt\n", encoding="utf-8")
+    clean.write_text("ticket_id,description\nSR-1,Lila Tür pfeift\n", encoding="utf-8")
     assert read_rows(clean)[1] == [f"column '{c}' not found" for c in COLUMNS
                                    if c not in ("ticket_id", "description")]
 
