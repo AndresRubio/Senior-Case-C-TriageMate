@@ -4,11 +4,16 @@
 byte order mark, UTF-16, Windows cp1252, and comma, semicolon or tab as the
 delimiter. Columns are matched by name, so their order and case do not matter.
 A missing column or a short row gives empty strings, never ``None``.
+
+Beside the rows, ``read_rows`` returns a ``ReadReport``. Its warnings are text
+for a person. The export columns the file lacks are listed as names, so a
+caller never has to read them out of a message.
 """
 
 import codecs
 import csv
 import io
+from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
@@ -17,6 +22,17 @@ from triagemate.domain.ticket import COLUMNS
 _DELIMITERS = (",", ";", "\t")
 _REPLACEMENT = "\ufffd"
 _HEADER_SEARCH_LINES = 5
+
+
+@dataclass(frozen=True)
+class ReadReport:
+    """How a read went: every recovery, and the export columns the file lacks.
+
+    ``missing_columns`` follows the order of ``COLUMNS``.
+    """
+
+    warnings: tuple[str, ...]
+    missing_columns: tuple[str, ...]
 
 
 def _plural(count: int, noun: str) -> str:
@@ -139,11 +155,13 @@ def _parse(lines: list[str], warnings: list[str]) -> tuple[list[str] | None, lis
     return header, _read_records(reader, index, len(header), delimiter, warnings)
 
 
-def read_rows(path: Path) -> tuple[list[dict[str, str]], list[str]]:
-    """Read a ticket file into rows keyed by lower-case column name, plus warnings.
+def read_rows(path: Path) -> tuple[list[dict[str, str]], ReadReport]:
+    """Read a ticket file into rows keyed by lower-case column name, plus a report.
 
     Nothing raises on a malformed file. Rows are returned as far as they can be
-    read, and every recovery is named in the warnings.
+    read, and every recovery is named in the report's warnings. A missing
+    export column is not a warning: it is listed in ``missing_columns`` and
+    reads as empty in every row.
     """
     text, warnings = _decode(Path(path).read_bytes())
     lines = io.StringIO(text, newline="").readlines()
@@ -160,10 +178,8 @@ def read_rows(path: Path) -> tuple[list[dict[str, str]], list[str]]:
     for index, name in enumerate(header or []):
         if name:
             positions.setdefault(name, index)
-    for column in COLUMNS:
-        if column not in positions:
-            warnings.append(f"column '{column}' not found")
-    names = list(positions) + [c for c in COLUMNS if c not in positions]
+    missing = tuple(column for column in COLUMNS if column not in positions)
+    names = [*positions, *missing]
 
     rows = []
     for record in records:
@@ -172,4 +188,4 @@ def read_rows(path: Path) -> tuple[list[dict[str, str]], list[str]]:
             if name in positions and positions[name] < len(record) else ""
             for name in names
         })
-    return rows, warnings
+    return rows, ReadReport(warnings=tuple(warnings), missing_columns=missing)

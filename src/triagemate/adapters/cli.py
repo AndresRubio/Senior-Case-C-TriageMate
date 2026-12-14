@@ -10,7 +10,6 @@ import argparse
 import csv
 import hashlib
 import json
-import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +19,7 @@ import sklearn
 from triagemate.adapters.catalog_file import load_catalog
 from triagemate.adapters.evaluation_files import run_evaluation
 from triagemate.adapters.model_file import default_model_path, load_model, save_model
-from triagemate.adapters.ticket_files import read_rows
+from triagemate.adapters.ticket_files import ReadReport, read_rows
 from triagemate.application.classifier import PROFILES
 from triagemate.application.evaluation import render_markdown
 from triagemate.application.training import train_model
@@ -39,15 +38,35 @@ DETAIL_COLUMNS = ("ticket_id", "category", "confidence", "needs_review",
                   "suggested_parts", "warnings")
 METADATA_FILE = "metadata.json"
 _SEPARATOR = ";"
-_NO_CATEGORY_COLUMN = "column 'category' not found"
-_MISSING_COLUMN = re.compile(r"column '([^']+)' not found")
-_USED_COLUMNS = frozenset({"ticket_id", "description", "product_line", "error_code", "country"})
+_ARRIVAL_COLUMNS = frozenset({"ticket_id", "description", "product_line", "error_code", "country"})
+# The columns a prediction reads under each profile. A missing one costs accuracy.
+_USED_COLUMNS = {"arrival": _ARRIVAL_COLUMNS, "onsite": _ARRIVAL_COLUMNS | {"technician_notes"}}
 
 
 # train
 
+def _file_problem(path: Path) -> str | None:
+    """Why ``path`` cannot be read as a file, or ``None`` when it can."""
+    if path.is_file():
+        return None
+    return "is a folder, not a file" if path.is_dir() else "not found"
+
+
+def _inputs_readable(*files: tuple[str, Path | None]) -> bool:
+    """True when every named input file can be read; prints one line for each that cannot."""
+    readable = True
+    for name, path in files:
+        problem = _file_problem(path) if path else None
+        if problem:
+            print(f"{name} file {problem}: {path}", file=sys.stderr)
+            readable = False
+    return readable
+
+
 def _train(args: argparse.Namespace) -> int:
     tickets_path, model_path = Path(args.tickets), Path(args.model)
+    if not _inputs_readable(("tickets", tickets_path), ("catalog", Path(args.catalog))):
+        return 2
     rows, _ = read_rows(tickets_path)
     try:
         model = train_model(rows, load_catalog(Path(args.catalog)))
@@ -122,50 +141,53 @@ def _percent(share: float | None) -> str:
     return "not available" if share is None else f"{100 * share:.1f}%"
 
 
-def _warning_lines(warnings: list[str]) -> list[str]:
-    """Print warnings in full, except missing columns the prediction does not use.
+def _rows(count: int) -> str:
+    return "1 row" if count == 1 else f"{count} rows"
 
-    Those are gathered into one line, so a file with only the arrival columns
-    does not bury a real warning under a line per absent column.
+
+def _warning_lines(report: ReadReport, profile: str) -> list[str]:
+    """One line per warning and per missing column the profile reads.
+
+    Missing columns the prediction does not read are gathered into one line,
+    so a file with only the arrival columns does not bury a real warning
+    under a line per absent column.
     """
-    unused, lines = [], []
-    for warning in warnings:
-        match = _MISSING_COLUMN.fullmatch(warning)
-        if match and match.group(1) not in _USED_COLUMNS:
-            unused.append(match.group(1))
-        else:
-            lines.append(f"  warning: {warning}")
+    used = _USED_COLUMNS[profile]
+    lines = [f"  warning: {warning}" for warning in report.warnings]
+    lines += [f"  warning: column '{column}' not found"
+              for column in report.missing_columns if column in used]
+    unused = [column for column in report.missing_columns if column not in used]
     if unused:
         lines.append(f"  columns not in the file and not needed: {', '.join(unused)}")
     return lines
 
 
-def _summary(name: str, rows: list[dict[str, str]], warnings: list[str],
-             suggestions: list[Suggestion]) -> list[str]:
+def _summary(name: str, rows: list[dict[str, str]], report: ReadReport,
+             suggestions: list[Suggestion], profile: str) -> list[str]:
     flagged = sum(s.needs_review for s in suggestions)
-    lines = [(f"{name}: {len(rows)} rows read, {len(suggestions)} rows written, "
+    lines = [(f"{name}: {_rows(len(rows))} read, {_rows(len(suggestions))} written, "
               f"{flagged} flagged for review")]
-    lines += _warning_lines(warnings)
-    if _NO_CATEGORY_COLUMN not in warnings:
+    lines += _warning_lines(report, profile)
+    if "category" not in report.missing_columns:
         scored = [(to_current(row.get("category", "")), s.category)
                   for row, s in zip(rows, suggestions, strict=True)]
         scored = [(truth, guess) for truth, guess in scored if truth is not None]
         share = sum(t == g for t, g in scored) / len(scored) if scored else None
         lines.append(f"  category accuracy: {_percent(share)} "
-                     f"({len(scored)} of {len(rows)} rows scored)")
+                     f"({len(scored)} of {_rows(len(rows))} scored)")
     used = [({p.strip().upper() for p in row.get("parts_used", "").split(";") if p.strip()}, s)
             for row, s in zip(rows, suggestions, strict=True)]
     used = [(parts, s) for parts, s in used if parts]
     if used:
         hits = sum(1 for parts, s in used if parts & {p.upper() for p in _part_numbers(s)})
         lines.append(f"  suggested parts include a used part: {_percent(hits / len(used))} "
-                     f"({hits} of {len(used)} rows with parts used)")
+                     f"({hits} of {_rows(len(used))} with parts used)")
     return lines
 
 
 def _predict_file(model: TriageModel, path: Path, out_dir: Path, stem: str,
                   profile: str, max_parts: int) -> None:
-    rows, warnings = read_rows(path)
+    rows, report = read_rows(path)
     suggestions = triage(model, [to_ticket(row) for row in rows], profile, max_parts)
     predictions, details = [], []
     for row, s in zip(rows, suggestions, strict=True):
@@ -175,7 +197,7 @@ def _predict_file(model: TriageModel, path: Path, out_dir: Path, stem: str,
                         parts, _SEPARATOR.join(s.warnings)))
     _write_csv(out_dir / f"{stem}.predictions.csv", PREDICTION_COLUMNS, predictions)
     _write_csv(out_dir / f"{stem}.details.csv", DETAIL_COLUMNS, details)
-    print("\n".join(_summary(str(path), rows, warnings, suggestions)))
+    print("\n".join(_summary(str(path), rows, report, suggestions, profile)))
 
 
 def _predict(args: argparse.Namespace) -> int:
@@ -183,11 +205,10 @@ def _predict(args: argparse.Namespace) -> int:
     if model is None:
         return 2
     files = [Path(f) for f in args.files]
-    missing = [f for f in files if not f.is_file()]
+    missing = [f for f in files if _file_problem(f)]
     for path in missing:
-        kind = "is a folder, not a file" if path.is_dir() else "not found"
-        print(f"input file skipped, {kind}: {path}", file=sys.stderr)
-    files = [f for f in files if f.is_file()]
+        print(f"input file skipped, {_file_problem(path)}: {path}", file=sys.stderr)
+    files = [f for f in files if f not in missing]
     if not files:
         return 2
     out_dir = Path(args.out_dir)
@@ -201,6 +222,9 @@ def _predict(args: argparse.Namespace) -> int:
 
 def _evaluate(args: argparse.Namespace) -> int:
     lena = Path(args.lena_eval) if args.lena_eval else None
+    if not _inputs_readable(("tickets", Path(args.tickets)), ("catalog", Path(args.catalog)),
+                            ("earlier evaluation", lena)):
+        return 2
     markdown = render_markdown(run_evaluation(Path(args.tickets), Path(args.catalog), lena))
     print(markdown, end="")
     if args.out:
@@ -208,6 +232,17 @@ def _evaluate(args: argparse.Namespace) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(markdown, encoding="utf-8")
     return 0
+
+
+def _part_count(text: str) -> int:
+    """The value of ``--max-parts``: a whole number, 1 or more."""
+    try:
+        count = int(text)
+    except ValueError:
+        count = 0
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number, 1 or more, got {text!r}")
+    return count
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -224,7 +259,7 @@ def _parser() -> argparse.ArgumentParser:
     predict = commands.add_parser("predict", help="triage one or more ticket files")
     predict.add_argument("files", nargs="+")
     predict.add_argument("--out-dir", default="results")
-    predict.add_argument("--max-parts", type=int, default=DEFAULT_MAX_PARTS)
+    predict.add_argument("--max-parts", type=_part_count, default=DEFAULT_MAX_PARTS)
     predict.add_argument("--profile", choices=PROFILES, default="arrival")
     predict.add_argument("--model", default=None)
     predict.set_defaults(handler=_predict)
