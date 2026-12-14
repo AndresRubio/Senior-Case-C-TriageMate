@@ -7,7 +7,8 @@ A missing column or a short row gives empty strings, never ``None``.
 
 ``Ticket`` holds only what is known when a ticket arrives or, for the
 technician notes, during the visit. Resolution notes, parts used, labor time,
-closing time and status stay out of it.
+closing time and status stay out of it. Its ``planted_instruction`` flag is
+taken from the raw text, before contact details are cut away.
 """
 
 import codecs
@@ -15,6 +16,7 @@ import csv
 import io
 import re
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 COLUMNS: tuple[str, ...] = (
@@ -41,6 +43,9 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # A "+" followed by digits and spaces, 8 or more digits in total.
 _PHONE = re.compile(r"\+ *[0-9](?: *[0-9]){7,}")
 _NON_DIGITS = re.compile(r"[^0-9]")
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff"))
+_REPLACEMENT = "\ufffd"
+_HEADER_SEARCH_LINES = 5
 
 
 @dataclass(frozen=True)
@@ -51,43 +56,145 @@ class Ticket:
     error_code: str
     country: str
     technician_notes: str
+    planted_instruction: bool = False
 
 
-def _decode(data: bytes) -> str:
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _decode(data: bytes) -> tuple[str, list[str]]:
+    """Decode file bytes, with a warning whenever a fallback was needed."""
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return data.decode("utf-16", errors="replace")
+        try:
+            return data.decode("utf-16"), []
+        except UnicodeDecodeError:
+            text = data.decode("utf-16", errors="replace")
+            replaced = _plural(text.count(_REPLACEMENT), "character")
+            return text, [f"file is not valid UTF-16; decoded with {replaced} replaced"]
     try:
-        return data.decode("utf-8-sig")
+        return data.decode("utf-8-sig"), []
     except UnicodeDecodeError:
-        # Five byte values are undefined in cp1252, so a strict decode could fail.
-        return data.removeprefix(codecs.BOM_UTF8).decode("cp1252", errors="replace")
+        pass
+    # Mostly valid UTF-8 with a few stray bytes stays UTF-8; anything else is
+    # taken for cp1252, which a strict UTF-8 decode always rejects on accents.
+    as_utf8 = data.decode("utf-8-sig", errors="replace")
+    replacements = as_utf8.count(_REPLACEMENT)
+    valid_non_ascii = sum(ch > "\x7f" for ch in as_utf8) - replacements
+    if valid_non_ascii > replacements:
+        escaped = data.decode("utf-8", errors="surrogateescape")
+        invalid = sum("\udc80" <= ch <= "\udcff" for ch in escaped)
+        return as_utf8, ["file is not valid UTF-8; decoded as UTF-8 with "
+                         f"{_plural(invalid, 'invalid byte')} replaced"]
+    # Five byte values are undefined in cp1252, so a strict decode could fail.
+    text = data.removeprefix(codecs.BOM_UTF8).decode("cp1252", errors="replace")
+    warning = "file is not valid UTF-8; decoded as cp1252"
+    undefined = text.count(_REPLACEMENT)
+    if undefined:
+        warning += f" with {_plural(undefined, 'undefined byte')} replaced"
+    return text, [warning]
 
 
 def _pick_delimiter(header_line: str) -> str:
     return max(_DELIMITERS, key=header_line.count)
 
 
-def read_rows(path: Path) -> tuple[list[dict[str, str]], list[str]]:
-    """Read a ticket file into rows keyed by lower-case column name, plus warnings."""
-    text = _decode(Path(path).read_bytes())
-    lines = io.StringIO(text, newline="")
-    header_line = next((line for line in lines if line.strip()), "")
-    reader = csv.reader(io.StringIO(text, newline=""),
-                        delimiter=_pick_delimiter(header_line))
+def _header_name(cell: str) -> str:
+    return cell.replace("\ufeff", "").strip().lower()
 
-    header: list[str] | None = None
+
+def _split_line(line: str) -> tuple[str, list[str]]:
+    delimiter = _pick_delimiter(line)
+    return delimiter, next(csv.reader([line], delimiter=delimiter), [])
+
+
+def _is_blank(record: list[str]) -> bool:
+    return not record or (len(record) == 1 and not record[0].strip())
+
+
+def _read_records(reader, offset: int, width: int, delimiter: str,
+                  warnings: list[str]) -> list[list[str]]:
+    """Read data records, counting the ones that look malformed.
+
+    ``offset`` is the number of file lines before the reader's first line, so
+    that warnings give line numbers in the file.
+    """
     records: list[list[str]] = []
-    warnings: list[str] = []
+    issues: dict[str, list[int]] = {}
+
+    def note(label: str, line: int, count: int = 1) -> None:
+        issues.setdefault(label, [0, line])[0] += count
+
+    previous = reader.line_num
     try:
         for record in reader:
-            if not record:
+            line = offset + previous + 1
+            previous = reader.line_num
+            if _is_blank(record):
                 continue
-            if header is None:
-                header = [name.strip().lower() for name in record]
-            else:
-                records.append(record)
+            if len(record) < width:
+                note("records with fewer cells than the header", line)
+            elif len(record) > width:
+                note("records with more cells than the header", line)
+            broken = sum(delimiter in cell and ("\n" in cell or "\r" in cell)
+                         for cell in record)
+            if broken:
+                note("cells holding a line break and the delimiter, "
+                     "which usually means an unbalanced quote", line, broken)
+            records.append(record)
     except csv.Error as error:
-        warnings.append(f"stopped reading at line {reader.line_num}: {error}")
+        warnings.append(f"stopped reading at line {offset + reader.line_num}: {error}")
+    warnings.extend(f"{label}: {count}, first at line {line}"
+                    for label, (count, line) in issues.items())
+    return records
+
+
+def _parse(lines: list[str], warnings: list[str]) -> tuple[list[str] | None, list[list[str]]]:
+    """Find the header among the first non-blank lines, then read the records."""
+    candidates = list(islice((i for i, line in enumerate(lines) if line.strip()),
+                             _HEADER_SEARCH_LINES))
+    if not candidates:
+        return None, []
+    found = False
+    for skipped, index in enumerate(candidates):
+        delimiter, cells = _split_line(lines[index])
+        if any(_header_name(cell) in COLUMNS for cell in cells):
+            found = True
+            if skipped:
+                warnings.append(f"skipped {_plural(skipped, 'line')} above the header")
+            break
+    if not found:
+        index = candidates[0]
+        delimiter, cells = _split_line(lines[index])
+
+    reader = csv.reader(lines[index:], delimiter=delimiter)
+    if not found and len(cells) == len(COLUMNS):
+        warnings.append("no header row found; every line was read as data "
+                        "in the export's column order")
+        header = list(COLUMNS)
+    else:
+        if not found:
+            warnings.append("no header row found; the first line was used as the header")
+        header = [_header_name(cell) for cell in next(reader, [])]
+    return header, _read_records(reader, index, len(header), delimiter, warnings)
+
+
+def read_rows(path: Path) -> tuple[list[dict[str, str]], list[str]]:
+    """Read a ticket file into rows keyed by lower-case column name, plus warnings.
+
+    Nothing raises on a malformed file. Rows are returned as far as they can be
+    read, and every recovery is named in the warnings.
+    """
+    text, warnings = _decode(Path(path).read_bytes())
+    lines = io.StringIO(text, newline="").readlines()
+    # No field can be longer than the whole text. The csv limit is global to
+    # the process, so it is raised only for this read and then restored.
+    previous_limit = csv.field_size_limit()
+    csv.field_size_limit(max(previous_limit, len(text)))
+    try:
+        header, records = _parse(lines, warnings)
+    finally:
+        csv.field_size_limit(previous_limit)
 
     positions: dict[str, int] = {}
     for index, name in enumerate(header or []):
@@ -117,14 +224,22 @@ def clean_text(text: str) -> str:
 
 
 def to_ticket(row: dict[str, str]) -> Ticket:
-    """Keep the fields known on arrival plus the technician notes."""
+    """Keep the fields known on arrival plus the technician notes.
+
+    The planted-instruction check runs on the raw text, because cleaning cuts
+    everything after a contact line, where an instruction could hide.
+    """
+    description = row.get("description", "")
+    technician_notes = row.get("technician_notes", "")
     return Ticket(
         ticket_id=row.get("ticket_id", "").strip(),
-        description=clean_text(row.get("description", "")),
+        description=clean_text(description),
         product_line=row.get("product_line", "").strip(),
         error_code=row.get("error_code", "").strip(),
         country=row.get("country", "").strip(),
-        technician_notes=clean_text(row.get("technician_notes", "")),
+        technician_notes=clean_text(technician_notes),
+        planted_instruction=(has_planted_instruction(description)
+                             or has_planted_instruction(technician_notes)),
     )
 
 
@@ -147,5 +262,10 @@ def ticket_number(ticket_id: str) -> int:
 
 
 def has_planted_instruction(text: str) -> bool:
-    """True when the text holds a known phrasing of an instruction to a model."""
-    return any(pattern.search(text) for pattern in PLANTED_PATTERNS)
+    """True when the text holds a known phrasing of an instruction to a model.
+
+    Zero-width characters are removed and every whitespace run, line breaks
+    and non-breaking spaces included, becomes one space before the search.
+    """
+    normalized = " ".join(text.translate(_ZERO_WIDTH).split())
+    return any(pattern.search(normalized) for pattern in PLANTED_PATTERNS)
