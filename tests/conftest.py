@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from triagemate.classifier import PROFILES, train_classifier
+from triagemate.parts import PartsRanker, load_catalog
+from triagemate.pipeline import TriageModel
+from triagemate.tickets import read_rows, to_ticket
+
 CATALOG_COLUMNS = ("part_no", "description", "part_group", "product_family",
                    "status", "superseded_by", "unit_price_eur")
 
@@ -146,3 +151,17 @@ def catalog_path(tmp_path: Path) -> Path:
 @pytest.fixture
 def export_path(tmp_path: Path) -> Path:
     return _write_csv(tmp_path / "service_tickets.csv", EXPORT_COLUMNS, _export_rows())
+
+
+@pytest.fixture
+def model(export_path: Path, catalog_path: Path) -> TriageModel:
+    """Both profiles trained on the fixture export, parts ranked from the fixture catalog."""
+    rows, _ = read_rows(export_path)
+    catalog = load_catalog(catalog_path)
+    tickets = [to_ticket(row) for row in rows]
+    labels = [row["category"] for row in rows]
+    return TriageModel(
+        classifiers={profile: train_classifier(tickets, labels, profile) for profile in PROFILES},
+        ranker=PartsRanker.build(catalog, rows),
+        metadata={},
+    )
