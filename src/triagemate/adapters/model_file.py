@@ -46,5 +46,7 @@ def load_model(path: Path) -> TriageModel:
             f"no model file at {path}; create one with `uv run triagemate train`"
         ) from error
     if not isinstance(loaded, TriageModel):
-        raise ValueError(f"{path} holds a {type(loaded).__name__}, not a TriageModel")
+        # A file holding the wrong object is a bad value from the caller's view.
+        raise ValueError(  # noqa: TRY004
+            f"{path} holds a {type(loaded).__name__}, not a TriageModel")
     return loaded

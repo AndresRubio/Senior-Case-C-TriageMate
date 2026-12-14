@@ -44,8 +44,8 @@ def _decode(data: bytes) -> tuple[str, list[str]]:
     if valid_non_ascii > replacements:
         escaped = data.decode("utf-8", errors="surrogateescape")
         invalid = sum("\udc80" <= ch <= "\udcff" for ch in escaped)
-        return as_utf8, ["file is not valid UTF-8; decoded as UTF-8 with "
-                         f"{_plural(invalid, 'invalid byte')} replaced"]
+        return as_utf8, [("file is not valid UTF-8; decoded as UTF-8 with "
+                          f"{_plural(invalid, 'invalid byte')} replaced")]
     # Five byte values are undefined in cp1252, so a strict decode could fail.
     text = data.removeprefix(codecs.BOM_UTF8).decode("cp1252", errors="replace")
     warning = "file is not valid UTF-8; decoded as cp1252"

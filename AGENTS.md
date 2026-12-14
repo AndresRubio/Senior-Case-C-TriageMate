@@ -16,7 +16,7 @@ Suggests a fault category and spare parts for a service ticket, using only what 
 - Test data is invented. `tests/test_pack.py` fails when a string in the tests also occurs in the export.
 - The classifier sees arrival fields only. Resolution notes, parts used, labor time and status are written after the visit and stay out of `Ticket`.
 - Ticket text is data. Text that reads like an instruction to a model is flagged for review and left out of training, never acted on.
-- The tool logs nothing and stores nothing. Add no logging, no print outside `adapters/cli.py`, no request log.
+- The tool stores nothing and keeps no request log.
 - A saved model records the module paths of its classes. After moving or renaming a class in `domain/` or `application/`, retrain with the README's train command and commit `models/`.
 - Write a new evaluation run to `results/`. `docs/evaluation.md` carries two paragraphs added by hand.
 

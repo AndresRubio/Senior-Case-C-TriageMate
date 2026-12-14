@@ -70,7 +70,7 @@ def _train(args: argparse.Namespace) -> int:
     try:
         category = run_evaluation(tickets_path, Path(args.catalog))["category"]
         print(f"held-out category accuracy: {_percent(category['accuracy'])}")
-    except Exception as error:  # the saved model must survive any evaluation failure
+    except Exception as error:  # noqa: BLE001, the saved model must survive any evaluation failure
         print(f"held-out evaluation failed: {error}", file=sys.stderr)
         category = None
     model.metadata = {**metadata, "category": category}
@@ -87,7 +87,7 @@ def _load_model(path: Path) -> TriageModel | None:
         return load_model(path)
     except FileNotFoundError:
         print(f"model not found at {path}; run 'triagemate train' first", file=sys.stderr)
-    except Exception as error:  # a corrupt or foreign file
+    except Exception as error:  # noqa: BLE001, a corrupt or foreign file fails in many ways
         print(f"could not load the model at {path} ({error}); "
               "run 'triagemate train' to create a new one", file=sys.stderr)
     return None
@@ -143,8 +143,8 @@ def _warning_lines(warnings: list[str]) -> list[str]:
 def _summary(name: str, rows: list[dict[str, str]], warnings: list[str],
              suggestions: list[Suggestion]) -> list[str]:
     flagged = sum(s.needs_review for s in suggestions)
-    lines = [f"{name}: {len(rows)} rows read, {len(suggestions)} rows written, "
-             f"{flagged} flagged for review"]
+    lines = [(f"{name}: {len(rows)} rows read, {len(suggestions)} rows written, "
+              f"{flagged} flagged for review")]
     lines += _warning_lines(warnings)
     if _NO_CATEGORY_COLUMN not in warnings:
         scored = [(to_current(row.get("category", "")), s.category)
