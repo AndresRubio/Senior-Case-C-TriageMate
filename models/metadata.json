@@ -1,0 +1,119 @@
+{
+  "trained_at": "2026-12-14T11:22:28+00:00",
+  "training_rows": 7946,
+  "data_sha256": "67380b71fa9c689ae56bafb1015454e62b9f50059ab2a866af63e220462337cc",
+  "profiles": [
+    "arrival",
+    "onsite"
+  ],
+  "sklearn_version": "1.10.0",
+  "review_threshold": 0.7,
+  "category": {
+    "n": 1590,
+    "correct": 1302,
+    "accuracy": 0.8188679245283019,
+    "macro_f1": 0.8196887467451407,
+    "per_category": {
+      "DRIVE_MOTOR": {
+        "n": 205,
+        "predicted": 203,
+        "correct": 161,
+        "precision": 0.7931034482758621,
+        "recall": 0.7853658536585366
+      },
+      "SENSOR_SAFETY": {
+        "n": 243,
+        "predicted": 243,
+        "correct": 193,
+        "precision": 0.7942386831275721,
+        "recall": 0.7942386831275721
+      },
+      "CONTROL_UNIT": {
+        "n": 169,
+        "predicted": 172,
+        "correct": 133,
+        "precision": 0.7732558139534884,
+        "recall": 0.7869822485207101
+      },
+      "POWER_SUPPLY": {
+        "n": 124,
+        "predicted": 129,
+        "correct": 103,
+        "precision": 0.7984496124031008,
+        "recall": 0.8306451612903226
+      },
+      "MECHANICAL_TRACK": {
+        "n": 198,
+        "predicted": 215,
+        "correct": 173,
+        "precision": 0.8046511627906977,
+        "recall": 0.8737373737373737
+      },
+      "ACCESS_READER": {
+        "n": 144,
+        "predicted": 146,
+        "correct": 134,
+        "precision": 0.9178082191780822,
+        "recall": 0.9305555555555556
+      },
+      "LOCKING": {
+        "n": 152,
+        "predicted": 143,
+        "correct": 128,
+        "precision": 0.8951048951048951,
+        "recall": 0.8421052631578947
+      },
+      "INSTALLATION_ADJUST": {
+        "n": 124,
+        "predicted": 113,
+        "correct": 88,
+        "precision": 0.7787610619469026,
+        "recall": 0.7096774193548387
+      },
+      "OTHER": {
+        "n": 231,
+        "predicted": 226,
+        "correct": 189,
+        "precision": 0.8362831858407079,
+        "recall": 0.8181818181818182
+      }
+    },
+    "confidence_table": [
+      {
+        "threshold": 0.5,
+        "n": 1279,
+        "correct": 1190,
+        "coverage": 0.8044025157232705,
+        "accuracy": 0.9304143862392494
+      },
+      {
+        "threshold": 0.6,
+        "n": 1218,
+        "correct": 1151,
+        "coverage": 0.7660377358490567,
+        "accuracy": 0.944991789819376
+      },
+      {
+        "threshold": 0.7,
+        "n": 1133,
+        "correct": 1079,
+        "coverage": 0.7125786163522012,
+        "accuracy": 0.9523389232127096
+      },
+      {
+        "threshold": 0.8,
+        "n": 984,
+        "correct": 947,
+        "coverage": 0.6188679245283019,
+        "accuracy": 0.9623983739837398
+      },
+      {
+        "threshold": 0.9,
+        "n": 601,
+        "correct": 580,
+        "coverage": 0.3779874213836478,
+        "accuracy": 0.9650582362728786
+      }
+    ]
+  }
+}

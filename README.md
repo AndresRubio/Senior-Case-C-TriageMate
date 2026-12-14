@@ -1,0 +1,87 @@
+# TriageMate
+
+TriageMate reads a service ticket as it arrives and suggests a fault category and up to three spare parts. It uses only what is known at that moment: the description, the product line, the error code and the country. It suggests and never orders, and it marks every answer it is unsure about for a person to check.
+
+The trained model is committed in `models/`, so a prediction run needs no network and no API key.
+
+## Setup
+
+Install [uv](https://docs.astral.sh/uv/), then from this folder:
+
+```bash
+uv sync
+```
+
+## Predict on new ticket files
+
+From this folder:
+
+```bash
+uv run --offline triagemate predict path/to/tickets.csv path/to/more.csv
+```
+
+From the folder above:
+
+```bash
+uv run --project triagemate --offline triagemate predict path/to/tickets.csv --out-dir results
+```
+
+Each input file gives two files in `results/` (change the folder with `--out-dir`):
+
+- `<name>.predictions.csv` with the columns `ticket_id`, `category`, `suggested_parts`. Parts are joined with `;`. There is one row per input row, in input order.
+- `<name>.details.csv`, which adds `confidence`, `needs_review` and `warnings`.
+
+The run prints a short summary per file. When the file has a `category` column it also prints the accuracy on the rows that carry a known category.
+
+Input must be CSV or tab-separated text with a header row. Comma, semicolon and tab separators are detected, and so are UTF-8, UTF-16 and Windows encodings. Save `.xlsx` files as CSV first. Columns may come in any order, and missing columns are reported and treated as empty.
+
+Other options: `--max-parts 5` changes the number of parts, and `--profile onsite` also reads the technician notes, for use after the visit.
+
+## Retrain
+
+```bash
+uv run triagemate train --tickets ../materials/data/service_tickets_emea_2024-01_2026-10.csv --catalog ../materials/data/parts_catalog.csv
+```
+
+This writes `models/triagemate.joblib` and `models/metadata.json`. Only load model files that this program wrote, because loading one runs code.
+
+## Evaluate
+
+```bash
+uv run triagemate evaluate --tickets ../materials/data/service_tickets_emea_2024-01_2026-10.csv --catalog ../materials/data/parts_catalog.csv --lena-eval ../materials/triagemate/data/eval_set.csv --out docs/evaluation.md
+```
+
+The current results are in [docs/evaluation.md](docs/evaluation.md).
+
+## Run the web app locally
+
+```bash
+APP_ENV=local TRIAGEMATE_DEV_USER=dev uv run gunicorn --bind 127.0.0.1:8000 'triagemate.web:create_app()'
+```
+
+Open `http://127.0.0.1:8000/`. Outside local mode the app takes the user from the `X-Foundry-User` header and refuses requests without it. The app writes no logs and stores nothing.
+
+With Docker:
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml up --build
+```
+
+The container build was not run during the timed build, so treat the Dockerfile as untested. The Foundry contract validator passes on the repository.
+
+## Run the tests
+
+```bash
+uv run pytest -q
+```
+
+Some tests read the case pack in `../materials/` and fail when it is missing. Set `TRIAGEMATE_SKIP_PACK_TESTS=1` to skip them on purpose.
+
+## What the tool does not do
+
+- It does not order parts or change tickets. Every output is a suggestion.
+- It does not tell which of the suggested parts a job needs. A used part is among the top three for about 4 in 10 jobs.
+- It classifies vague descriptions poorly, and marks most of them for review.
+- It flags ticket text that reads like an instruction to an AI system. The check knows a fixed list of English phrasings and will miss paraphrases and other languages.
+- It has no feedback capture yet, and nothing here measures the effect on first-visit fix rate.
+- `foundry/app.yaml` carries placeholders for the AI Register entry, the DPIA reference and the support owner. None of them exists yet.
