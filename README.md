@@ -48,15 +48,15 @@ This writes `models/triagemate.joblib` and `models/metadata.json`. Only load mod
 ## Evaluate
 
 ```bash
-uv run triagemate evaluate --tickets ../materials/data/service_tickets_emea_2024-01_2026-10.csv --catalog ../materials/data/parts_catalog.csv --lena-eval ../materials/triagemate/data/eval_set.csv --out docs/evaluation.md
+uv run triagemate evaluate --tickets ../materials/data/service_tickets_emea_2024-01_2026-10.csv --catalog ../materials/data/parts_catalog.csv --lena-eval ../materials/triagemate/data/eval_set.csv --out results/evaluation.md
 ```
 
-The current results are in [docs/evaluation.md](docs/evaluation.md).
+The current results are in [docs/evaluation.md](docs/evaluation.md). That file is this command's output with two introduction paragraphs added by hand, so write a new run somewhere else, as above, to keep them.
 
 ## Run the web app locally
 
 ```bash
-APP_ENV=local TRIAGEMATE_DEV_USER=dev uv run gunicorn --bind 127.0.0.1:8000 'triagemate.web:create_app()'
+APP_ENV=local TRIAGEMATE_DEV_USER=dev uv run gunicorn --bind 127.0.0.1:8000 --no-control-socket 'triagemate.web:create_app()'
 ```
 
 Open `http://127.0.0.1:8000/`. Outside local mode the app takes the user from the `X-Foundry-User` header and refuses requests without it. The app writes no logs and stores nothing.
@@ -67,7 +67,7 @@ With Docker:
 docker compose -f compose.yaml -f compose.local.yaml up --build
 ```
 
-The container build was not run during the timed build, so treat the Dockerfile as untested. The Foundry contract validator passes on the repository.
+The container was built and started once with this command, and it answered on port 8000 as a non-root user. The Foundry contract validator passes on the repository.
 
 ## Run the tests
 
