@@ -32,11 +32,12 @@ dev = [
 line-length = 110
 
 [tool.ruff.lint]
-ignore = [
-    # Report lines are built as lists of long strings split over two lines.
-    "ISC004",
-    # The command line catches every error at its edge to print one clean line.
-    "BLE001",
-    # A model file holding the wrong object is a bad value from the caller's view.
-    "TRY004",
-]
+# On top of ruff's default rules: no print, and no import of a banned module.
+extend-select = ["T20", "TID251"]
+
+[tool.ruff.lint.per-file-ignores]
+# The command line is the one module that prints.
+"src/triagemate/adapters/cli.py" = ["T20"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"logging".msg = "The tool logs nothing."

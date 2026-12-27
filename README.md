@@ -110,6 +110,10 @@ uv run pytest -q
 
 Some tests read the case pack in `../materials/` and fail when it is missing. Set `TRIAGEMATE_SKIP_PACK_TESTS=1` to skip them on purpose.
 
+On GitHub, `.github/workflows/check.yml` runs the linter and the tests with that variable set on every push. A second job builds the image, waits for `/health` to answer and checks that the container does not run as root.
+
+`scripts/check_readme.sh` checks the commands in this file. It clones the last commit into a temporary folder and runs the setup, the three predict forms on a small invented ticket file, the tests with the pack tests switched off, and the local web app's health check on port 8000. It stops the server it started.
+
 To have every commit run the linter and the tests first, turn the hook on once per clone:
 
 ```bash

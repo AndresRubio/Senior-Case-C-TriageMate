@@ -41,22 +41,22 @@ def _summary(report: dict) -> list[str]:
     lines = [
         "# Evaluation",
         "",
-        f"The export holds {_noun(report['rows_read'], 'row')}. After exact duplicates "
-        f"are dropped, {_count(report['labelled_rows'])} of them carry a current category. "
-        "These are sorted by ticket number. The models learn from the earliest "
-        f"{_noun(report['train_rows'], 'ticket')} and are measured on the latest "
-        f"{_noun(report['test_rows'], 'ticket')}, starting at ticket "
-        f"{report['first_test_ticket']}. Every test ticket counts in every measure that "
-        "applies to it.",
+        (f"The export holds {_noun(report['rows_read'], 'row')}. After exact duplicates "
+         f"are dropped, {_count(report['labelled_rows'])} of them carry a current category. "
+         "These are sorted by ticket number. The models learn from the earliest "
+         f"{_noun(report['train_rows'], 'ticket')} and are measured on the latest "
+         f"{_noun(report['test_rows'], 'ticket')}, starting at ticket "
+         f"{report['first_test_ticket']}. Every test ticket counts in every measure that "
+         "applies to it."),
     ]
     planted, same = excluded["planted"], excluded["same_number_as_test"]
     if planted:
-        lines += ["", f"{_noun(planted, 'training ticket')} with instruction-like text "
-                      f"{_verb(planted, 'was', 'were')} left out of training."]
+        lines += ["", (f"{_noun(planted, 'training ticket')} with instruction-like text "
+                       f"{_verb(planted, 'was', 'were')} left out of training.")]
     if same:
-        lines += ["", f"{_noun(same, 'training ticket')} {_verb(same, 'shares', 'share')} a "
-                      "ticket number with a test ticket and "
-                      f"{_verb(same, 'was', 'were')} left out of training."]
+        lines += ["", (f"{_noun(same, 'training ticket')} {_verb(same, 'shares', 'share')} a "
+                       "ticket number with a test ticket and "
+                       f"{_verb(same, 'was', 'were')} left out of training.")]
     return lines
 
 
@@ -68,8 +68,8 @@ def _category_section(report: dict) -> list[str]:
         return "no rows" if m["macro_f1"] is None else _percent(m["macro_f1"])
 
     lines = ["", "## Category", "",
-             "On arrival the model sees the description, product line, error code and "
-             "country. After the visit it also sees the technician notes.", ""]
+             ("On arrival the model sees the description, product line, error code and "
+              "country. After the visit it also sees the technician notes."), ""]
     lines += _table(("Measure", "On arrival", "After the visit"), [
         ("Accuracy", _of(arrival["correct"], arrival["n"], arrival["accuracy"]),
          _of(onsite["correct"], onsite["n"], onsite["accuracy"])),
@@ -77,15 +77,15 @@ def _category_section(report: dict) -> list[str]:
         (f"Always {baseline['category']}, the most common training category",
          *[_of(baseline["correct"], baseline["n"], baseline["accuracy"])] * 2),
     ])
-    lines += ["", f"The {round(100 * intervals['level'])}% bootstrap interval "
-              f"from {_count(intervals['resamples'])} resamples is "
-              f"{_interval(intervals['accuracy'])} for accuracy on arrival, and "
-              f"{_interval(intervals['accuracy_at_review_threshold'])} for accuracy on "
-              f"arrival among tickets at or above the review threshold of "
-              f"{intervals['review_threshold']}."]
+    lines += ["", (f"The {round(100 * intervals['level'])}% bootstrap interval "
+               f"from {_count(intervals['resamples'])} resamples is "
+               f"{_interval(intervals['accuracy'])} for accuracy on arrival, and "
+               f"{_interval(intervals['accuracy_at_review_threshold'])} for accuracy on "
+               f"arrival among tickets at or above the review threshold of "
+               f"{intervals['review_threshold']}.")]
     lines += ["", "## Confidence on arrival", "",
-              "Coverage is the share of all test tickets whose confidence is at or above "
-              "the threshold. Accuracy is measured among those tickets.", ""]
+              ("Coverage is the share of all test tickets whose confidence is at or above "
+               "the threshold. Accuracy is measured among those tickets."), ""]
     lines += _table(("Confidence at or above", "Coverage", "Accuracy"), [
         (str(row["threshold"]), _of(row["n"], arrival["n"], row["coverage"]),
          _of(row["correct"], row["n"], row["accuracy"]))
@@ -113,11 +113,11 @@ def _slices_section(report: dict) -> list[str]:
     planted = slices["planted"]
     n, flagged = planted["n"], planted["flagged"]
     if n == 1:
-        lines += ["", "The 1 test ticket with instruction-like text was "
-                      f"{'' if flagged else 'not '}flagged for review."]
+        lines += ["", ("The 1 test ticket with instruction-like text was "
+                       f"{'' if flagged else 'not '}flagged for review.")]
     elif n:
-        lines += ["", f"{_count(flagged)} of the {_count(n)} test tickets with "
-                      f"instruction-like text {_verb(flagged, 'was', 'were')} flagged for review."]
+        lines += ["", (f"{_count(flagged)} of the {_count(n)} test tickets with "
+                       f"instruction-like text {_verb(flagged, 'was', 'were')} flagged for review.")]
     lines += ["", "## By country on arrival", ""]
     countries = slices["by_country"]
     if countries:
@@ -133,17 +133,17 @@ def _parts_section(report: dict) -> list[str]:
     scope, predicted, true = (report["parts_scope"], report["parts"],
                               report["parts_true_category"])
     lines = ["", "## Parts", "",
-             f"Measured on {_noun(predicted['n'], 'closed test ticket')} that used at "
-             f"least one part, out of {_noun(scope['closed_test_rows'], 'closed test ticket')}"
-             ". A discontinued part counts as its active successor. Precision is "
-             "the share of the first k suggestion slots that hold a used part, counted as "
-             "k slots per ticket even when fewer parts were suggested. The first "
-             "pair of columns takes parts for the predicted category, the second for the "
-             "true category."]
+             (f"Measured on {_noun(predicted['n'], 'closed test ticket')} that used at "
+              f"least one part, out of {_noun(scope['closed_test_rows'], 'closed test ticket')}"
+              ". A discontinued part counts as its active successor. Precision is "
+              "the share of the first k suggestion slots that hold a used part, counted as "
+              "k slots per ticket even when fewer parts were suggested. The first "
+              "pair of columns takes parts for the predicted category, the second for the "
+              "true category.")]
     if scope["with_unknown_parts"]:
-        lines += ["", f"{_count(scope['with_unknown_parts'])} of these tickets used a part "
-                      "that is not in the catalog or has no active successor; such a part "
-                      "counts as a miss."]
+        lines += ["", (f"{_count(scope['with_unknown_parts'])} of these tickets used a part "
+                       "that is not in the catalog or has no active successor; such a part "
+                       "counts as a miss.")]
     lines.append("")
     if not predicted["n"]:
         lines.append("no rows")
@@ -197,15 +197,15 @@ _LIMITS = [
     "",
     "## What these numbers do not cover",
     "",
-    "The categories in the export were entered by people, and some are wrong or "
-    "inconsistent. Accuracy here is agreement with those labels, so label noise moves it "
-    "in both directions.",
+    ("The categories in the export were entered by people, and some are wrong or "
+     "inconsistent. Accuracy here is agreement with those labels, so label noise moves it "
+     "in both directions."),
     "",
-    "Nothing here measures an effect on the first-visit fix rate. That needs a trial with "
-    "technicians in the field.",
+    ("Nothing here measures an effect on the first-visit fix rate. That needs a trial with "
+     "technicians in the field."),
     "",
-    "All tickets come from EMEA. There is no data from outside EMEA, so these numbers say "
-    "nothing about other regions.",
+    ("All tickets come from EMEA. There is no data from outside EMEA, so these numbers say "
+     "nothing about other regions."),
 ]
 
 

@@ -65,3 +65,19 @@ def test_internal_error_is_not_logged(model, caplog, monkeypatch):
     with caplog.at_level("DEBUG"):
         r = app.test_client().post("/api/triage", headers=H, json={"description": "x"})
     assert r.status_code == 500 and caplog.records == []
+
+
+def test_app_logger_is_switched_off(model, caplog):
+    app = create_app(model)
+    with caplog.at_level("DEBUG"):
+        app.logger.error("Lila message that must go nowhere")
+    assert app.logger.disabled and caplog.records == []
+
+
+def test_internal_error_answers_with_the_apps_own_json(model, monkeypatch):
+    app = create_app(model)
+    monkeypatch.setattr("triagemate.adapters.web.app.triage", lambda *a, **k: 1 / 0)
+    for r in (app.test_client().post("/api/triage", headers=H, json={"description": "x"}),
+              app.test_client().post("/triage", headers=H, data={"description": "x"})):
+        assert r.status_code == 500 and r.json == {"error": "internal error"}
+        assert b"ZeroDivisionError" not in r.data and b"Traceback" not in r.data

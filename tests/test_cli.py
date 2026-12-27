@@ -2,7 +2,10 @@ import csv
 import json
 import shutil
 
+import pytest
+
 from triagemate.adapters.cli import main
+from triagemate.adapters.model_file import load_model
 from triagemate.domain.taxonomy import CATEGORIES
 
 
@@ -82,6 +85,23 @@ def test_train_survives_a_broken_evaluation(export_path, catalog_path, tmp_path,
     assert m.exists() and json.loads((tmp_path / "metadata.json").read_text())["category"] is None
 
 
+def test_train_saves_the_model_before_the_evaluation_starts(export_path, catalog_path, tmp_path,
+                                                           monkeypatch):
+    m = tmp_path / "m.joblib"
+    seen = []
+
+    def evaluation(*args, **kwargs):
+        seen.append(load_model(m).metadata)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("triagemate.adapters.cli.run_evaluation", evaluation)
+    with pytest.raises(KeyboardInterrupt):
+        run("train", "--tickets", export_path, "--catalog", catalog_path, "--model", m)
+    # The file on disk when the evaluation began is a whole model, and it is still there.
+    assert len(seen) == 1 and seen[0]["training_rows"] > 0 and "category" not in seen[0]
+    assert load_model(m).metadata == seen[0]
+
+
 def test_same_stem_inputs_do_not_overwrite(model_path, export_path, tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
@@ -116,3 +136,95 @@ def test_unused_missing_columns_are_one_line(model_path, tmp_path, capsys):
     out = capsys.readouterr().out
     assert out.count("not needed") == 1 and "created_at' not found" not in out
     assert "warning: column 'product_line' not found" in out
+
+
+def test_summary_text_for_missing_columns_and_other_warnings(model_path, tmp_path, capsys):
+    p = tmp_path / "a.csv"
+    p.write_bytes("ticket_id;description;category\nSR-1;Lila T\xfcr pfeift;LOCKING\n"
+                  "SR-2;Lila Riegel hakt;LOCKING\n".encode("cp1252"))
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(f"{p}: 2 rows read, 2 rows written, ")
+    assert lines[1:6] == [
+        "  warning: file is not valid UTF-8; decoded as cp1252",
+        "  warning: column 'country' not found",
+        "  warning: column 'product_line' not found",
+        "  warning: column 'error_code' not found",
+        ("  columns not in the file and not needed: created_at, closed_at, status, "
+         "technician_notes, resolution_notes, parts_used, labor_minutes"),
+    ]
+    assert lines[6].startswith("  category accuracy: ") and lines[6].endswith("(2 of 2 rows scored)")
+    assert len(lines) == 7
+
+
+def test_no_accuracy_line_without_a_category_column(model_path, tmp_path, capsys):
+    p = tmp_path / "a.csv"
+    p.write_text("ticket_id,description\nSR-1,Lila Schloss klemmt\n")
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    assert "category accuracy" not in capsys.readouterr().out
+
+
+def test_onsite_profile_warns_when_technician_notes_are_missing(model_path, tmp_path, capsys):
+    p = tmp_path / "a.csv"
+    p.write_text("ticket_id,description\nSR-1,Lila Schloss klemmt\n")
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    arrival = capsys.readouterr().out
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path,
+               "--profile", "onsite") == 0
+    onsite = capsys.readouterr().out
+    assert "warning: column 'technician_notes' not found" not in arrival
+    assert "status, technician_notes, resolution_notes" in arrival
+    assert "  warning: column 'technician_notes' not found\n" in onsite
+    assert "status, resolution_notes" in onsite
+
+
+def test_one_row_is_singular(model_path, tmp_path, capsys):
+    p = tmp_path / "a.csv"
+    p.write_text("ticket_id,description,product_line,category,parts_used\n"
+                 "SR-1,Lila Schloss klemmt,Glide S,LOCKING,CV-11201\n")
+    assert run("predict", p, "--out-dir", tmp_path / "o", "--model", model_path) == 0
+    out = capsys.readouterr().out
+    assert f"{p}: 1 row read, 1 row written, " in out
+    assert "(1 of 1 row scored)" in out and "of 1 row with parts used)" in out
+    assert "1 rows" not in out
+
+
+@pytest.mark.parametrize("missing", ["tickets", "catalog"])
+def test_train_names_a_missing_file_in_one_line(export_path, catalog_path, tmp_path, capsys,
+                                                missing):
+    paths = {"tickets": export_path, "catalog": catalog_path, missing: tmp_path / "nope.csv"}
+    m = tmp_path / "m" / "m.joblib"
+    assert run("train", "--tickets", paths["tickets"], "--catalog", paths["catalog"],
+               "--model", m) == 2
+    captured = capsys.readouterr()
+    assert captured.err == f"{missing} file not found: {tmp_path / 'nope.csv'}\n"
+    assert captured.out == "" and not m.parent.exists()
+
+
+@pytest.mark.parametrize(("missing", "label"), [("tickets", "tickets"), ("catalog", "catalog"),
+                                                ("lena-eval", "earlier evaluation")])
+def test_evaluate_names_a_missing_file_in_one_line(export_path, catalog_path, tmp_path, capsys,
+                                                   missing, label):
+    paths = {"tickets": export_path, "catalog": catalog_path, "lena-eval": export_path,
+             missing: tmp_path / "nope.csv"}
+    out = tmp_path / "report" / "evaluation.md"
+    assert run("evaluate", "--tickets", paths["tickets"], "--catalog", paths["catalog"],
+               "--lena-eval", paths["lena-eval"], "--out", out) == 2
+    captured = capsys.readouterr()
+    assert captured.err == f"{label} file not found: {tmp_path / 'nope.csv'}\n"
+    assert captured.out == "" and not out.parent.exists()
+
+
+def test_a_folder_given_as_a_file_is_named_as_one(catalog_path, tmp_path, capsys):
+    assert run("evaluate", "--tickets", tmp_path, "--catalog", catalog_path) == 2
+    assert capsys.readouterr().err == f"tickets file is a folder, not a file: {tmp_path}\n"
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two", "1.5"])
+def test_max_parts_below_one_is_refused(model_path, export_path, tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as stopped:
+        run("predict", export_path, "--out-dir", tmp_path / "o", "--model", model_path,
+            f"--max-parts={value}")
+    assert stopped.value.code == 2
+    assert f"--max-parts: must be a whole number, 1 or more, got '{value}'" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()

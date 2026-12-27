@@ -56,7 +56,7 @@ With arrival fields only, confidence separates good answers from bad ones:
 | 0.8 | 62% | 96.2% |
 | 0.9 | 38% | 96.5% |
 
-About 15% of descriptions say nothing ("Tür defekt", "Door out of order"). Accuracy on those is 43%, and 24% when there is also no error code. The text gives a model very little to work with there, so the remedy is a better intake question.
+About 15% of descriptions say nothing ("Tür defekt", "Door is faulty"). Accuracy on those is 43%, and 24% when there is also no error code. The text gives a model very little to work with there, so the remedy is a better intake question.
 
 Accuracy by country runs from 77% (AT) to 85% (BE), on 92 to 457 test tickets per country, so the differences between countries are inside their own uncertainty. Texts are German, English and French. None of the 1,651 Dutch tickets contains any of eleven common Dutch words, and 1,474 contain common English ones, so the Netherlands writes in English.
 
